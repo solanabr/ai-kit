@@ -211,7 +211,12 @@ SECURITY = os.path.join(TARGET, SECURITY_REL)
 #           tier. The kit's secrets-guard.sh and fetch-exec-guard.sh are retired in favour
 #           of safe-ai-skill's gates; these keep the permission layer's own copy of two of
 #           secrets-guard's rules, which holds with every hook off.
-RULE_SET_VERSION = 14
+#   14 -> 15: the file-tool allow rules stop depending on the Claude Code version, at
+#           every tier. `Read(*)`, `Glob(*)` and `Grep(*)` become bare `Read`, `Glob`
+#           and `Grep`, the meaning they had before v2.1.317. `Edit(*)` and `Write(*)`
+#           become `Edit(/**)`, which pre-approves edits under the project root, the
+#           reach v2.1.317 gave them. Each old form drew a warning at every session start.
+RULE_SET_VERSION = 15
 # enforced.ruleIdsScope: this record lists the generated block and nothing else. Records
 # without it predate #165, when a first apply recorded the user's own rules as well.
 RULEIDS_SCOPE = "generated"
@@ -429,11 +434,18 @@ ALLOW = [
         "Bash(bash .claude/bin/report-page.sh *)",
     ],
     [
-        "Read(*)",
-        "Edit(*)",
-        "Write(*)",
-        "Glob(*)",
-        "Grep(*)",
+        # The file tools are written so each rule means the same on every Claude Code
+        # version. Before v2.1.317 a `Read(*)` rule meant bare `Read`; since then it
+        # reaches only the working directories, and every session start warns about it.
+        # Reads are allowed everywhere, which sandboxed Bash can already do; Read denies
+        # and High's blockReadsOutsideWorkingDirectories still refuse what they cover.
+        # Edits are allowed under the project root and prompt outside it, because the
+        # Edit tool runs outside the sandbox. An Edit rule also covers Write and
+        # NotebookEdit.
+        "Read",
+        "Glob",
+        "Grep",
+        "Edit(/**)",
         "Agent(*)",
         "WebFetch(*)",
         "WebSearch(*)",

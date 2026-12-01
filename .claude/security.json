@@ -14,9 +14,9 @@
 
   "enforced": {
     "tier": "relaxed",
-    "ruleSetVersion": 14,
+    "ruleSetVersion": 15,
     "target": ".claude/settings.json",
-    "sha256": "58752731da3d2ccabc4dd9d6d9ed8c83f5eb7b9335e9c1f2e555499b1879ae84",
+    "sha256": "ea57e3e02e742c5193ef892181ecb7dae53228d2ab723f129306426cf5b026ab",
     "ruleIds": [
       "Bash(anchor *)",
       "Bash(cargo build*)",
@@ -177,11 +177,10 @@
       "Bash(bash .claude/bin/skills.sh add *)",
       "Bash(bash .claude/bin/decisions.sh *)",
       "Bash(bash .claude/bin/report-page.sh *)",
-      "Read(*)",
-      "Edit(*)",
-      "Write(*)",
-      "Glob(*)",
-      "Grep(*)",
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit(/**)",
       "Agent(*)",
       "WebFetch(*)",
       "WebSearch(*)",

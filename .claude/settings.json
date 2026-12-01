@@ -257,7 +257,8 @@
 
   "attribution": {
     "commit": "",
-    "pr": ""
+    "pr": "",
+    "sessionUrl": false
   },
 
   "permissions": {
@@ -471,11 +472,10 @@
       "Bash(bash .claude/bin/decisions.sh *)",
       "Bash(bash .claude/bin/report-page.sh *)",
 
-      "Read(*)",
-      "Edit(*)",
-      "Write(*)",
-      "Glob(*)",
-      "Grep(*)",
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit(/**)",
       "Agent(*)",
       "WebFetch(*)",
       "WebSearch(*)"
