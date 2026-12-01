@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 572" width="960" height="572" role="img" aria-labelledby="t d">
+<title id="t">The agent workflow: one command per step</title>
+<desc id="d">Eight steps from backlog to merge: /intake, /research, /decide, /plan-work, /implement, /review-round, /fix-wave and /ship. /crew chains steps 1 to 7. The run always waits for the user to approve the plan and to type /ship, and waits after /intake and /review-round only when there is something to answer.</desc>
+<style>
+.bg{fill:#ffffff;stroke:#d0d7de}.card{fill:#f6f8fa;stroke:#d0d7de}
+.tx{fill:#1f2328}.mu{fill:#59636e}.cmd{fill:#0f766e}
+.badge{fill:#0f766e}.badge8{fill:#bf8700}.bnum{fill:#ffffff}
+.arrow{stroke:#8c959f;fill:none}.ahead{fill:#8c959f}
+.crew{stroke:#0f766e;fill:none}.crewtx{fill:#0f766e}
+.c-par rect{fill:#ddf4ff;stroke:#54aeff}.c-par text{fill:#0550ae}
+.c-adv rect{fill:#ffebe9;stroke:#ff8182}.c-adv text{fill:#a40e26}
+.c-both rect{fill:#fbefff;stroke:#c297ff}.c-both text{fill:#6e40c9}
+.c-one rect{fill:#eaeef2;stroke:#afb8c1}.c-one text{fill:#59636e}
+.you rect{fill:#bf8700;stroke:#bf8700}.you text{fill:#ffffff}
+.maybe rect{fill:#fff8c5;stroke:#bf8700}.maybe text{fill:#7d4e00}
+.gl{fill:#7d4e00}
+@media (prefers-color-scheme: dark){
+.bg{fill:#0d1117;stroke:#30363d}.card{fill:#161b22;stroke:#30363d}
+.tx{fill:#e6edf3}.mu{fill:#9198a1}.cmd{fill:#2dd4bf}
+.badge{fill:#14b8a6}.badge8{fill:#d29922}.bnum{fill:#0d1117}
+.arrow{stroke:#6e7681}.ahead{fill:#6e7681}
+.crew{stroke:#2dd4bf}.crewtx{fill:#2dd4bf}
+.c-par rect{fill:#0c2d6b;stroke:#1f6feb}.c-par text{fill:#a5d6ff}
+.c-adv rect{fill:#3c1618;stroke:#f85149}.c-adv text{fill:#ffa198}
+.c-both rect{fill:#2e1c4a;stroke:#a371f7}.c-both text{fill:#d2a8ff}
+.c-one rect{fill:#21262d;stroke:#3d444d}.c-one text{fill:#9198a1}
+.you rect{fill:#d29922;stroke:#d29922}.you text{fill:#0d1117}
+.maybe rect{fill:#2b2111;stroke:#d29922}.maybe text{fill:#e3b341}
+.gl{fill:#e3b341}}
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}
+.mono{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace}
+</style>
+<rect class="bg" x="0.5" y="0.5" width="959" height="571" rx="14"/>
+<text class="tx" x="28" y="42" font-size="21" font-weight="700">The agent workflow: one command per step</text>
+<text class="mu" x="28" y="66" font-size="13.5">Run any step on its own, or <tspan class="cmd mono" font-weight="700">/crew</tspan> to chain steps 1–7. Agents fan out in parallel; an adversary attacks the claims that matter.</text>
+<path class="crew" d="M18,102 H942 V482 H254 V258 H18 Z" stroke-width="1.5" stroke-dasharray="6 5" rx="8"/>
+<text class="crewtx mono" x="942" y="94" font-size="12.5" font-weight="700" text-anchor="end">/crew runs 1 → 7</text>
+<line class="arrow" x1="227" y1="177.0" x2="261" y2="177.0" stroke-width="1.6"/>
+<polygon class="ahead" points="261,177.0 254,172.5 254,181.5"/>
+<line class="arrow" x1="463" y1="177.0" x2="497" y2="177.0" stroke-width="1.6"/>
+<polygon class="ahead" points="497,177.0 490,172.5 490,181.5"/>
+<line class="arrow" x1="699" y1="177.0" x2="733" y2="177.0" stroke-width="1.6"/>
+<polygon class="ahead" points="733,177.0 726,172.5 726,181.5"/>
+<line class="arrow" x1="834.0" y1="245" x2="834.0" y2="339" stroke-width="1.6"/>
+<polygon class="ahead" points="834.0,339 829.5,332 838.5,332"/>
+<line class="arrow" x1="733" y1="407.0" x2="699" y2="407.0" stroke-width="1.6"/>
+<polygon class="ahead" points="699,407.0 706,402.5 706,411.5"/>
+<line class="arrow" x1="497" y1="407.0" x2="463" y2="407.0" stroke-width="1.6"/>
+<polygon class="ahead" points="463,407.0 470,402.5 470,411.5"/>
+<line class="arrow" x1="261" y1="407.0" x2="227" y2="407.0" stroke-width="1.6"/>
+<polygon class="ahead" points="227,407.0 234,402.5 234,411.5"/>
+<rect class="card" x="28" y="112" width="196" height="130" rx="10" stroke-width="1"/>
+<circle class="badge" cx="52" cy="140" r="12"/>
+<text class="bnum" x="52" y="144.5" font-size="12.5" font-weight="700" text-anchor="middle">1</text>
+<text class="cmd mono" x="72" y="145" font-size="15" font-weight="700">/intake</text>
+<text class="tx" x="44" y="174" font-size="13">Backlog, issues or a goal</text>
+<text class="tx" x="44" y="192" font-size="13">into a numbered work list</text>
+<g class="c-par"><rect x="44" y="208" width="66" height="20" rx="10" stroke-width="1"/><text class="mono" x="77.2" y="222" font-size="10.5" font-weight="700" text-anchor="middle">PARALLEL</text></g>
+<rect class="card" x="264" y="112" width="196" height="130" rx="10" stroke-width="1"/>
+<circle class="badge" cx="288" cy="140" r="12"/>
+<text class="bnum" x="288" y="144.5" font-size="12.5" font-weight="700" text-anchor="middle">2</text>
+<text class="cmd mono" x="308" y="145" font-size="15" font-weight="700">/research</text>
+<text class="tx" x="280" y="174" font-size="13">Researchers per angle;</text>
+<text class="tx" x="280" y="192" font-size="13">sourced, dated claims</text>
+<g class="c-both"><rect x="280" y="208" width="142" height="20" rx="10" stroke-width="1"/><text class="mono" x="351.0" y="222" font-size="10.5" font-weight="700" text-anchor="middle">PARALLEL + ADVERSARY</text></g>
+<rect class="card" x="500" y="112" width="196" height="130" rx="10" stroke-width="1"/>
+<circle class="badge" cx="524" cy="140" r="12"/>
+<text class="bnum" x="524" y="144.5" font-size="12.5" font-weight="700" text-anchor="middle">3</text>
+<text class="cmd mono" x="544" y="145" font-size="15" font-weight="700">/decide</text>
+<text class="tx" x="516" y="174" font-size="13">Clear calls settled;</text>
+<text class="tx" x="516" y="192" font-size="13">yours on a decision page</text>
+<g class="c-adv"><rect x="516" y="208" width="85" height="20" rx="10" stroke-width="1"/><text class="mono" x="558.6" y="222" font-size="10.5" font-weight="700" text-anchor="middle">ADVERSARIAL</text></g>
+<rect class="card" x="736" y="112" width="196" height="130" rx="10" stroke-width="1"/>
+<circle class="badge" cx="760" cy="140" r="12"/>
+<text class="bnum" x="760" y="144.5" font-size="12.5" font-weight="700" text-anchor="middle">4</text>
+<text class="cmd mono" x="780" y="145" font-size="15" font-weight="700">/plan-work</text>
+<text class="tx" x="752" y="174" font-size="13">Owned tasks in waves,</text>
+<text class="tx" x="752" y="192" font-size="13">a review gate on each</text>
+<g class="c-adv"><rect x="752" y="208" width="85" height="20" rx="10" stroke-width="1"/><text class="mono" x="794.6" y="222" font-size="10.5" font-weight="700" text-anchor="middle">ADVERSARIAL</text></g>
+<rect class="card" x="736" y="342" width="196" height="130" rx="10" stroke-width="1"/>
+<circle class="badge" cx="760" cy="370" r="12"/>
+<text class="bnum" x="760" y="374.5" font-size="12.5" font-weight="700" text-anchor="middle">5</text>
+<text class="cmd mono" x="780" y="375" font-size="15" font-weight="700">/implement</text>
+<text class="tx" x="752" y="404" font-size="13">Writers in worktrees,</text>
+<text class="tx" x="752" y="422" font-size="13">one owner per file</text>
+<g class="c-par"><rect x="752" y="438" width="66" height="20" rx="10" stroke-width="1"/><text class="mono" x="785.2" y="452" font-size="10.5" font-weight="700" text-anchor="middle">PARALLEL</text></g>
+<rect class="card" x="500" y="342" width="196" height="130" rx="10" stroke-width="1"/>
+<circle class="badge" cx="524" cy="370" r="12"/>
+<text class="bnum" x="524" y="374.5" font-size="12.5" font-weight="700" text-anchor="middle">6</text>
+<text class="cmd mono" x="544" y="375" font-size="15" font-weight="700">/review-round</text>
+<text class="tx" x="516" y="404" font-size="13">Reviewers per lens; High</text>
+<text class="tx" x="516" y="422" font-size="13">and Critical reproduced</text>
+<g class="c-both"><rect x="516" y="438" width="142" height="20" rx="10" stroke-width="1"/><text class="mono" x="587.0" y="452" font-size="10.5" font-weight="700" text-anchor="middle">PARALLEL + ADVERSARY</text></g>
+<rect class="card" x="264" y="342" width="196" height="130" rx="10" stroke-width="1"/>
+<circle class="badge" cx="288" cy="370" r="12"/>
+<text class="bnum" x="288" y="374.5" font-size="12.5" font-weight="700" text-anchor="middle">7</text>
+<text class="cmd mono" x="308" y="375" font-size="15" font-weight="700">/fix-wave</text>
+<text class="tx" x="280" y="404" font-size="13">Applies the fixes you</text>
+<text class="tx" x="280" y="422" font-size="13">approved, re-checks each</text>
+<g class="c-par"><rect x="280" y="438" width="66" height="20" rx="10" stroke-width="1"/><text class="mono" x="313.2" y="452" font-size="10.5" font-weight="700" text-anchor="middle">PARALLEL</text></g>
+<rect class="card" x="28" y="342" width="196" height="130" rx="10" stroke-width="1"/>
+<circle class="badge8" cx="52" cy="370" r="12"/>
+<text class="bnum" x="52" y="374.5" font-size="12.5" font-weight="700" text-anchor="middle">8</text>
+<text class="cmd mono" x="72" y="375" font-size="15" font-weight="700">/ship</text>
+<text class="tx" x="44" y="404" font-size="13">Merges green, reviewed</text>
+<text class="tx" x="44" y="422" font-size="13">PRs you authorized</text>
+<g class="c-one"><rect x="44" y="438" width="117" height="20" rx="10" stroke-width="1"/><text class="mono" x="102.4" y="452" font-size="10.5" font-weight="700" text-anchor="middle">ONE PR AT A TIME</text></g>
+<g class="maybe"><rect x="225.0" y="149.5" width="38" height="19" rx="9.5" stroke-width="1.3" stroke-dasharray="3 2"/><text class="mono" x="244.0" y="163.0" font-size="10.5" font-weight="700" text-anchor="middle">YOU</text></g>
+<g class="you"><rect x="815.0" y="282.5" width="38" height="19" rx="9.5" stroke-width="1.3"/><text class="mono" x="834.0" y="296.0" font-size="10.5" font-weight="700" text-anchor="middle">YOU</text></g>
+<text class="gl" x="806.0" y="296.5" font-size="12.5" font-weight="600" text-anchor="end">you approve the plan</text>
+<g class="maybe"><rect x="461.0" y="379.5" width="38" height="19" rx="9.5" stroke-width="1.3" stroke-dasharray="3 2"/><text class="mono" x="480.0" y="393.0" font-size="10.5" font-weight="700" text-anchor="middle">YOU</text></g>
+<g class="you"><rect x="225.0" y="379.5" width="38" height="19" rx="9.5" stroke-width="1.3"/><text class="mono" x="244.0" y="393.0" font-size="10.5" font-weight="700" text-anchor="middle">YOU</text></g>
+<g class="you"><rect x="28.0" y="506.5" width="38" height="19" rx="9.5" stroke-width="1.3"/><text class="mono" x="47" y="520" font-size="10.5" font-weight="700" text-anchor="middle">YOU</text></g>
+<text class="mu" x="74" y="520.5" font-size="13">The run waits for you: approve the plan before any code, and type <tspan class="cmd mono" font-weight="700">/ship</tspan> yourself before any merge.</text>
+<g class="maybe"><rect x="28.0" y="532.5" width="38" height="19" rx="9.5" stroke-width="1.3" stroke-dasharray="3 2"/><text class="mono" x="47" y="546" font-size="10.5" font-weight="700" text-anchor="middle">YOU</text></g>
+<text class="mu" x="74" y="546.5" font-size="13">Waits only when there is something to answer: questions from /intake, open items on the review sheet.</text>
+</svg>
