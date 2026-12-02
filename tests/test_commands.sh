@@ -140,6 +140,37 @@ for f in CLAUDE-solana.md CLAUDE.md; do
     assert_file_contains "$REPO_ROOT/$f" "$needle" "$f carries: $needle"
   done
 done
+# Decision numbering is a user setting, increasing by default: one line in CLAUDE-solana.md,
+# carried word for word by the kit's own CLAUDE.md for the same reason as the lines above.
+# /decide's Brief restates it for an install with neither (a plugin ships no CLAUDE.md), and
+# every command that numbers what the user answers defers to that Brief, so no command can
+# keep numbering from 1, or in an order of its own, whatever the setting says.
+NUMBERING="$(grep '^Decision numbering:' "$REPO_ROOT/CLAUDE-solana.md" || true)"
+assert_eq "1" "$(grep -c '^Decision numbering:' "$REPO_ROOT/CLAUDE-solana.md" || true)" "CLAUDE-solana.md has one Decision numbering line"
+assert_contains "$NUMBERING" "Decision numbering: increasing." "decision numbering ships as increasing"
+for needle in 'next unused number' 'keeps its number each time it is restated' 'is never reused' 'listed in ascending order' \
+  '`reset` starts from 1 in each message' 'Write each number as text' \
+  "line in the user's private instructions overrides this one"; do
+  assert_contains "$NUMBERING" "$needle" "the Decision numbering line says: $needle"
+done
+assert_eq "$NUMBERING" "$(grep '^Decision numbering:' "$REPO_ROOT/CLAUDE.md" || true)" "CLAUDE.md carries the same Decision numbering line"
+for needle in '`Decision numbering:` line in the user' 'else `increasing`' 'next unused number' 'is never reused' \
+  'listed in ascending order' '`reset`: from 1 in each message'; do
+  assert_file_contains "$CMDS_DIR/decide.md" "$needle" "decide.md's Brief states the numbering: $needle"
+done
+for f in adversarial.md rundown.md report.md review-round.md; do
+  assert_file_contains "$CMDS_DIR/$f" "(decide.md#brief)" "$f numbers as decide.md's Brief says"
+done
+for f in adversarial.md rundown.md; do
+  assert_file_not_contains "$CMDS_DIR/$f" "ordered by what it blocks" "$f leaves the order to the numbering"
+done
+assert_file_not_contains "$CMDS_DIR/report.md" "each numbered from 1" "report.md leaves Open's numbers to the numbering"
+# Markdown disregards every list number after the first, so open items 3, 7 and 9 written as a
+# list are displayed as 3, 4 and 5. Each brief template carries its number as text instead.
+for f in decide.md adversarial.md rundown.md review-round.md; do
+  assert_eq "" "$(grep -nE '^ *(<n>|[0-9]+)\. (<id>|\[<severity>\])' "$CMDS_DIR/$f" || true)" "$f does not number its briefs as a Markdown list"
+  assert_cmd_success "grep -qE '^ *[*][*](<n>|[0-9]+)[.][*][*] (<id>|\[<severity>\])' '$CMDS_DIR/$f'" "$f writes a brief's number as text"
+done
 assert_file_contains "$CMDS_DIR/parallel.md" "## Composition" "parallel.md carries the composition rules"
 assert_file_contains "$CMDS_DIR/adversarial.md" "(parallel.md#composition)" "adversarial.md points at /parallel's composition rules"
 for f in parallel.md adversarial.md; do

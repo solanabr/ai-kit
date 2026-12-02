@@ -189,6 +189,17 @@ Note that `.memsearch/` lands in the **project** directory, not only in `~`. `in
 
 Beyond the standard install: Zilliz Cloud (managed, free tier) if you want memory shared across machines or a team, or self-hosted Milvus via Docker. Both are alternatives to the local file, not prerequisites.
 
+## Decision numbering
+
+How the decisions and questions brought to you are numbered, the closing Open list included, so you can answer by number. The setting is the word after `Decision numbering:` in your project's `CLAUDE.md` (`AGENTS.md` in an `--agents` install):
+
+| Value | Numbering |
+|-------|-----------|
+| `increasing` (default) | One sequence for the whole conversation. A new item takes the next unused number, an open one keeps its number every time it is restated, and an answered or dropped number is never reused, so "7 yes" means the same item whichever message you answer. Open items are listed in ascending order |
+| `reset` | From 1 in each message |
+
+Change the word and restart Claude Code. To set it for yourself rather than the project, put a line of your own, such as `Decision numbering: reset`, in `CLAUDE.local.md` or `~/.claude/CLAUDE.md`: it overrides the project's. `/decide`, `/adversarial`, `/rundown`, `/report` and `/review-round` follow the same line, and number increasing where there is none, as in a plugin install. `/update` never rewrites your `CLAUDE.md`, so a project installed before this setting gets the line by merging the `CLAUDE.md.upstream` that `/update` leaves beside it.
+
 ## Settings the kit leaves to you
 
 `.claude/settings.json` ships the sandbox, permission rules, hooks and attribution, registers the `stbr` marketplace (`extraKnownMarketplaces`) and enables `safe-ai-skill@stbr`, and pins nothing about how Claude works. Its hooks are the `SessionStart` banner, which also hands Claude one line naming the RPC host, the wallet and the firewall tier; four `PreToolUse` guards, silent unless they stop, prompt on or flag a call ([firewall.md](firewall.md)); three [decision-record hooks](decisions.md#how-it-reaches-agents), which add the decisions in force only in a repository that keeps a record, and send one of the kit's agents back once when its report leaves out a label; and the record's [write guard](decisions.md#the-write-guard), which refuses a subagent's write to it. Its permission and sandbox block is generated from the [firewall tier](../README.md#firewall-tiers) and rewritten whole when the tier changes, so edit the tier with `/firewall` rather than the block. Turn these on yourself with the command shown or in `.claude/settings.local.json`, which `/update` never touches:
