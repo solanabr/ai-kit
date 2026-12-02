@@ -1996,17 +1996,14 @@ def plan(tier):
         lists["sandbox.filesystem.allowRead"] = [["."] + SB_TEMP, SB_TOOLCHAIN_READ]
     lists["sandbox.filesystem.denyRead"] = deny_read
 
-    # TODO(T3): FIREWALL-SPEC.md section 3.2 proposes blocking the model from project
-    # keypairs with permissions.deny Read(**/*-keypair.json) while letting the
-    # subprocess read them through sandbox allowRead(["./target", "./.anchor"]). That
-    # only works if allowRead outranks a Read-deny projected into denyRead, which is
-    # test T3 and is unresolved. Defaulted to the maintainer's plain allow: no keypair
-    # Read-deny at any tier, so `anchor test` cannot break. Bash reads of keypairs are
-    # still denied (DENY_SECRET_READS_VIA_BASH) and still hook-blocked, which is where
-    # the real exposure was — a keypair read into the transcript. If T3 comes back
-    # positive, add the Read denies here at Medium and High only, and note that
-    # `target/deploy/*-keypair.json` is multi-segment so it gets no any-depth
-    # promotion, and that `*-keypair.json` does not match `keypair.json`.
+    # No keypair Read() deny at any tier (FIREWALL-SPEC.md section 3.2, T3 settled). A
+    # Read() deny projects into the sandbox's denyRead, and allowRead cannot carve the
+    # toolchain back out. A sandboxed anchor refused target/deploy/<name>-keypair.json
+    # does not just fail: anchor-cli 1.2.0 writes a fresh keypair over the file before
+    # it fails (keys list, keys sync and deploy, reproduced on 2026-12-02), so the
+    # program's address goes with it. The agent's reads are refused above the sandbox
+    # instead: DENY_SECRET_READS_VIA_BASH refuses `cat` of one at every tier, and
+    # safe-ai-skill refuses the Read tool and the commands that print one.
 
     return lists, scalars
 
