@@ -24,16 +24,18 @@ cat > "$BIN/claude" <<'EOF'
 printf '%s :: %s\n' "$PWD" "$*" >> "$CLAUDE_FAKE_LOG"
 cat >> "$CLAUDE_FAKE_LOG.stdin"
 # This machine's copy of the kit's stbr marketplace, as CLAUDE_FAKE_MKT starts it: none,
-# stale (registered before it listed safe-ai-skill) or current.
+# stale (registered before it listed safe-ai-skill), old (it lists an older pin, which
+# installs without an error) or current. An install records the copy it came from.
 MKT="$CLAUDE_FAKE_LOG.mkt"
 [ -f "$MKT" ] || echo "${CLAUDE_FAKE_MKT:-current}" > "$MKT"
 case "$*" in
   "plugin install safe-ai-skill@stbr --scope project")
-    if [ "$(cat "$MKT")" != current ]; then
+    if [ "$(cat "$MKT")" != current ] && [ "$(cat "$MKT")" != old ]; then
       # Claude Code's own shape: progress text, the error on the same line, a blank line.
       printf '%s\n\n' 'Installing plugin "safe-ai-skill@stbr"...✘ Failed to install plugin "safe-ai-skill@stbr": Plugin "safe-ai-skill" not found in marketplace "stbr".' >&2
       exit 1
     fi
+    cat "$MKT" > "$CLAUDE_FAKE_LOG.installed"
     echo "Successfully installed plugin: safe-ai-skill@stbr (scope: project)" ;;
   "plugin marketplace add "*)
     # As in Claude Code, add leaves a registered marketplace as it is, stale or not.
@@ -70,7 +72,7 @@ run_install() {
   [ "${1:-}" = -- ] && shift
   N=$((N + 1)); P="$TEMP_DIR/p$N"
   mkdir -p "$P" && git -C "$P" init -q
-  rm -f "$LOG" "$LOG.stdin" "$LOG.mkt"
+  rm -f "$LOG" "$LOG.stdin" "$LOG.mkt" "$LOG.installed"
   OUT="$(printf 'NOT-FOR-CLAUDE\n' | env PATH="$BIN:$PATH" CLAUDE_FAKE_LOG="$LOG" CLAUDE_CONFIG_DIR="$TEMP_DIR/cc$N" \
     SOLANA_AI_KIT_LOCAL_SRC="$REPO_ROOT" ${vars[@]+"${vars[@]}"} bash "$REPO_ROOT/install.sh" "$@" "$P" 2>&1)" || true
 }
@@ -85,27 +87,33 @@ assert_contains "$OUT" "$SAS_CMD" "...with the command that installs it"
 
 echo "[installed by default]"
 run_install SOLANA_AI_KIT_SAFE_AI_SKILL=1 --
-assert_eq "p$N :: plugin install safe-ai-skill@stbr --scope project" "$(calls | sed -E 's#^.*/([^/]+) :: #\1 :: #')" \
-  "install.sh runs claude plugin install safe-ai-skill@stbr --scope project, in the project"
-assert_eq "1" "$(calls | wc -l | tr -d ' ')" "...once"
+assert_eq "$(printf '%s\n' "p$N :: plugin marketplace update stbr" "p$N :: plugin install safe-ai-skill@stbr --scope project")" \
+  "$(calls | sed -E 's#^.*/([^/]+) :: #\1 :: #')" \
+  "install.sh refreshes the stbr marketplace, then runs claude plugin install safe-ai-skill@stbr --scope project, in the project"
+assert_eq "1" "$(calls | grep -c 'plugin install' || true)" "...installing once"
 assert_contains "$OUT" "Installed safe-ai-skill" "...reports it"
 assert_contains "$OUT" "Security plugin: safe-ai-skill is installed." "...and the closing box says so"
 assert_eq "" "$(cat "$LOG.stdin" 2>/dev/null || true)" "claude never reads install.sh's stdin"
 
-echo "[marketplace missing or stale on first failure]"
+echo "[marketplace missing, stale or behind the kit's pin]"
 run_install SOLANA_AI_KIT_SAFE_AI_SKILL=1 CLAUDE_FAKE_MKT=none --
-assert_eq "$(printf '%s\n' "p$N :: plugin install safe-ai-skill@stbr --scope project" "p$N :: plugin marketplace update stbr" \
-    "p$N :: plugin marketplace add https://github.com/solanabr/ai-kit.git" "p$N :: plugin install safe-ai-skill@stbr --scope project")" \
-  "$(calls | sed -E 's#^.*/([^/]+) :: #\1 :: #')" \
-  "With no stbr marketplace, a failed first install finds none to refresh, registers the kit's and installs again"
-assert_contains "$OUT" "Security plugin: safe-ai-skill is installed." "...and reports the plugin installed"
-run_install SOLANA_AI_KIT_SAFE_AI_SKILL=1 CLAUDE_FAKE_MKT=stale --
-assert_eq "$(printf '%s\n' "p$N :: plugin install safe-ai-skill@stbr --scope project" "p$N :: plugin marketplace update stbr" \
+assert_eq "$(printf '%s\n' "p$N :: plugin marketplace update stbr" "p$N :: plugin install safe-ai-skill@stbr --scope project" \
+    "p$N :: plugin marketplace update stbr" "p$N :: plugin marketplace add https://github.com/solanabr/ai-kit.git" \
     "p$N :: plugin install safe-ai-skill@stbr --scope project")" \
   "$(calls | sed -E 's#^.*/([^/]+) :: #\1 :: #')" \
-  "With a stale stbr, registered before the kit listed safe-ai-skill, a failed first install refreshes it and installs again"
+  "With no stbr marketplace, the refresh and the first install fail, so install.sh registers the kit's and installs again"
+assert_contains "$OUT" "Security plugin: safe-ai-skill is installed." "...and reports the plugin installed"
+run_install SOLANA_AI_KIT_SAFE_AI_SKILL=1 CLAUDE_FAKE_MKT=stale --
+assert_eq "$(printf '%s\n' "p$N :: plugin marketplace update stbr" "p$N :: plugin install safe-ai-skill@stbr --scope project")" \
+  "$(calls | sed -E 's#^.*/([^/]+) :: #\1 :: #')" \
+  "A stale stbr, registered before the kit listed safe-ai-skill, is refreshed before the first install, which then finds it"
 assert_contains "$OUT" "Security plugin: safe-ai-skill is installed." "...and reports the plugin installed"
 assert_eq "" "$(cat "$LOG.stdin" 2>/dev/null || true)" "...and no claude call reads install.sh's stdin"
+run_install SOLANA_AI_KIT_SAFE_AI_SKILL=1 CLAUDE_FAKE_MKT=old --
+assert_eq "$(printf '%s\n' "p$N :: plugin marketplace update stbr" "p$N :: plugin install safe-ai-skill@stbr --scope project")" \
+  "$(calls | sed -E 's#^.*/([^/]+) :: #\1 :: #')" \
+  "A stbr copy that lists an older pin is refreshed before the first install, not only after a failure"
+assert_eq "current" "$(cat "$LOG.installed" 2>/dev/null || true)" "...so the install takes the kit's current pin, not the old one"
 run_install SOLANA_AI_KIT_SAFE_AI_SKILL=1 CLAUDE_FAKE_MKT=stale CLAUDE_FAKE_FAIL_REFRESH=1 --
 assert_contains "$OUT" 'Could not install safe-ai-skill: Failed to install plugin "safe-ai-skill@stbr": Plugin "safe-ai-skill" not found in marketplace "stbr".' \
   "A stale stbr that can't be refreshed leaves the plugin uninstalled, and install.sh gives the CLI's error"
@@ -162,7 +170,7 @@ run_update() {
   local vars=()
   while [ "$#" -gt 0 ] && [ "$1" != -- ]; do vars+=("$1"); shift; done
   [ "${1:-}" = -- ] && shift
-  rm -f "$LOG" "$LOG.stdin" "$LOG.mkt"
+  rm -f "$LOG" "$LOG.stdin" "$LOG.mkt" "$LOG.installed"
   OUT="$(cd "$UP" && printf 'NOT-FOR-CLAUDE\n' | env PATH="$BIN:$PATH" CLAUDE_FAKE_LOG="$LOG" CLAUDE_CONFIG_DIR="$CC" \
     SOLANA_AI_KIT_LOCAL_SRC="$REPO_ROOT" ${vars[@]+"${vars[@]}"} bash .claude/bin/update.sh "$@" 2>&1)" || true
 }
@@ -210,6 +218,61 @@ assert_contains "$OUT" "\"$ODD/bin/safe-ai-skill\" verify approve .claude/skills
 run_update CLAUDE_CONFIG_DIR="$TEMP_DIR/cc-missing" --
 assert_contains "$OUT" "safe-ai-skill is enabled but not installed, so none of its gates run. In your shell, in this directory: claude plugin marketplace update stbr || claude plugin marketplace add https://github.com/solanabr/ai-kit.git; claude plugin install safe-ai-skill@stbr --scope project" \
   "A plugin enabled but not installed is named, with commands that refresh or register the kit's marketplace before installing"
+
+echo "[update.sh names the other projects' older installs]"
+# Claude Code keeps one install per project and moves none of them by itself, so a
+# project updated long ago still runs what it got then. Versions are compared, not
+# commits: the marketplace follows the kit's main branch, which can be ahead of a release.
+PIN_VERSION="$(python3 -c "import json,sys; print([e for e in json.load(open(sys.argv[1]))['entries'] if e['id'] == 'safe-ai-skill'][0]['version'])" "$REPO_ROOT/.claude/skills/skill-registry.json")"
+OTHER="$TEMP_DIR/other proj" && mkdir -p "$OTHER"
+printf '{"version": 2, "plugins": {"safe-ai-skill@stbr": [%s, %s, %s, %s, %s]}}\n' \
+  "{\"scope\": \"project\", \"projectPath\": \"$UP\", \"version\": \"0.0.1\"}" \
+  "{\"scope\": \"project\", \"projectPath\": \"$OTHER\", \"version\": \"1.0.0\"}" \
+  "{\"scope\": \"project\", \"projectPath\": \"$TEMP_DIR/gone\", \"version\": \"1.2.0\"}" \
+  "{\"scope\": \"project\", \"projectPath\": \"$TEMP_DIR/ahead\", \"version\": \"99.0.0\"}" \
+  "{\"scope\": \"project\", \"projectPath\": \"$TEMP_DIR/at-pin\", \"version\": \"$PIN_VERSION\"}" \
+  > "$CC/plugins/installed_plugins.json"
+run_update --
+assert_contains "$OUT" "Other safe-ai-skill installs on this machine, each for another project or for every project at user scope, are older than this kit pins" \
+  "An older install recorded for another project is named"
+assert_contains "$OUT" "cd '$OTHER' && claude plugin marketplace update stbr && claude plugin update safe-ai-skill@stbr --scope project  # 1.0.0" \
+  "...with the line that moves it, its directory quoted"
+assert_contains "$OUT" "mkdir -p $TEMP_DIR/gone && cd $TEMP_DIR/gone && claude plugin uninstall safe-ai-skill@stbr --scope project  # 1.2.0, project directory gone" \
+  "...and, for a project directory that is gone, the line that removes its record"
+assert_eq "" "$(printf '%s\n' "$OUT" | grep -e '# 0\.0\.1' -e '# 99\.0\.0' -e "# $PIN_VERSION\$" || true)" \
+  "...but not this project's own install, which the update above moves, nor one at or past the pin"
+run_update -- --dry-run
+assert_contains "$OUT" "cd '$OTHER' && claude plugin marketplace update stbr" "--dry-run names them too: it only reads the list"
+printf '{"version": 2, "plugins": {"safe-ai-skill@stbr": [{"scope": "project", "projectPath": "%s", "version": "1.0.0"}]}}\n' \
+  "$(printf '%s' "$ODD" | sed 's/\\/\\\\/g')" > "$CC/plugins/installed_plugins.json"
+run_update --
+assert_contains "$OUT" "cd '$ODD' && claude plugin marketplace update stbr" "A project directory with a backslash and % in it prints as itself"
+printf '{"version": 2, "plugins": {"safe-ai-skill@stbr": [{"scope": "project", "projectPath": "%s", "version": "%s"}, {"scope": "user", "version": "%s"}]}}\n' \
+  "$OTHER" "$PIN_VERSION" "$PIN_VERSION" > "$CC/plugins/installed_plugins.json"
+run_update --
+assert_eq "" "$(printf '%s\n' "$OUT" | grep -F 'Other safe-ai-skill installs on this machine' || true)" "Installs at the pin get no notice"
+
+echo "[/doctor check 11 compares every install with the pin]"
+# The check's own snippet, as the command runs it in a project.
+awk '/^\*\*11\. safe-ai-skill/ { f = 1 } f && /^python3 - <</ { p = 1 } p { print } p && /^PY$/ { exit }' \
+  "$REPO_ROOT/.claude/commands/doctor.md" > "$TEMP_DIR/doctor11.sh"
+assert_contains "$(head -1 "$TEMP_DIR/doctor11.sh")" "python3 - <<'PY'" "check 11's snippet is found in doctor.md"
+DOC_CC="$TEMP_DIR/cc-doctor" && mkdir -p "$DOC_CC/plugins"
+doctor11() { (cd "$UP" && CLAUDE_CONFIG_DIR="$DOC_CC" bash "$TEMP_DIR/doctor11.sh" 2>&1) || true; }
+printf '{"version": 2, "plugins": {"safe-ai-skill@stbr": [%s, %s, %s]}}\n' \
+  "{\"scope\": \"project\", \"projectPath\": \"$UP\", \"version\": \"$PIN_VERSION\", \"gitCommitSha\": \"$(printf '%040d' 0)\"}" \
+  "{\"scope\": \"project\", \"projectPath\": \"$OTHER\", \"version\": \"1.0.0\"}" \
+  "{\"scope\": \"project\", \"projectPath\": \"$TEMP_DIR/ahead\", \"version\": \"99.0.0\"}" > "$DOC_CC/plugins/installed_plugins.json"
+D="$(doctor11)"
+assert_contains "$D" "pinned: $PIN_VERSION@" "/doctor reads the pin from the registry the install copied in"
+assert_contains "$D" "behind_pin: none" "...an install at the pin is not behind it"
+assert_contains "$D" "older_elsewhere: 1.0.0 project $OTHER" "...and another project's older install is named"
+assert_eq "" "$(printf '%s\n' "$D" | grep -F '99.0.0' || true)" "...but not one past the pin"
+printf '{"version": 2, "plugins": {"safe-ai-skill@stbr": [{"scope": "project", "projectPath": "%s", "version": "1.0.0"}]}}\n' "$UP" \
+  > "$DOC_CC/plugins/installed_plugins.json"
+D="$(doctor11)"
+assert_contains "$D" "behind_pin: project 1.0.0" "/doctor reports this project's install behind the pin, with its scope"
+assert_contains "$D" "older_elsewhere: none" "...and names nothing elsewhere"
 
 echo "[--agents]"
 run_install SOLANA_AI_KIT_SAFE_AI_SKILL=1 -- --agents

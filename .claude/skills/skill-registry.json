@@ -18,6 +18,7 @@
       "tier": "core-plugin",
       "domain": "security",
       "commit": "8920686ba919faa9804c6d41297bfa8bcdaed527",
+      "version": "1.3.4",
       "description": "The kit's security plugin: Claude Code hooks that gate mainnet, authority and value-moving actions in Bash and in MCP tools, hold transfers to spend caps, block secret reads, and pin installed skills and MCPs at session start. Installed with the kit, as the kit plugin's dependency or by install.sh; skills.sh does not manage it.",
       "triggers": ["always on", "mainnet gate", "spend caps", "secret reads", "skill and MCP vetting"],
       "source": "https://github.com/solanabr/safe-ai-skill",

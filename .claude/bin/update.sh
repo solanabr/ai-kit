@@ -241,6 +241,52 @@ print("installed\n%s\n%s" % (rec.get("scope") or "project", shim if os.path.isfi
 PY
 }
 
+# Every other safe-ai-skill install Claude Code records on this machine at an older version
+# than this kit pins (the registry's core-plugin entry), one shell line per install that
+# moves it, or that removes the record of a project directory that is gone. Versions, not
+# commits, are compared: the marketplace follows the kit's main branch, so an install
+# there may be newer than a release's pin. The install this project uses is left out:
+# the block below updates that one. Each line is printf-safe, since CHANGES is printed as
+# printf's format. An unreadable list, or a version that does not parse, prints nothing.
+sas_others() {
+  python3 - "$TARGET_DIR" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$TEMP_DIR/repo/.claude/skills/skill-registry.json" 2>/dev/null <<'PY' || true
+import json, os, re, shlex, sys
+target, cfg, registry = sys.argv[1:4]
+sas = "safe-ai-skill@stbr"
+def semver(v):
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(v or "").strip())
+    return tuple(int(x) for x in m.groups()) if m else None
+try:
+    with open(registry, encoding="utf-8") as f:
+        pin = semver([e for e in json.load(f).get("entries", []) if e.get("id") == "safe-ai-skill"][0]["version"])
+    with open(os.path.join(cfg, "plugins", "installed_plugins.json"), encoding="utf-8") as f:
+        recs = (json.load(f).get("plugins") or {}).get(sas, [])
+except (OSError, ValueError, AttributeError, IndexError, KeyError, TypeError):
+    sys.exit(0)
+if pin is None or not isinstance(recs, list):
+    sys.exit(0)
+here = os.path.realpath(target)
+mine = [r for r in recs if r.get("scope") == "user" or os.path.realpath(r.get("projectPath") or "/nonexistent") == here]
+used = sorted(mine, key=lambda r: r.get("scope") == "user")[0] if mine else None
+for r in recs:
+    have = semver(r.get("version"))
+    if r is used or have is None or have >= pin:
+        continue
+    scope = r.get("scope") or "project"
+    where = r.get("projectPath") or ""
+    note = "  # %s" % r.get("version")
+    if scope == "user" or not where:
+        line = "claude plugin marketplace update stbr && claude plugin update %s --scope %s" % (sas, scope)
+    elif os.path.isdir(where):
+        line = "cd %s && claude plugin marketplace update stbr && claude plugin update %s --scope %s" % (shlex.quote(where), sas, scope)
+    else:
+        q = shlex.quote(where)
+        line = "mkdir -p %s && cd %s && claude plugin uninstall %s --scope %s" % (q, q, sas, scope)
+        note += ", project directory gone"
+    print((line + note).replace("\\", "\\\\").replace("%", "%%"))
+PY
+}
+
 # secrets-guard and fetch-exec-guard are retired: safe-ai-skill's gates cover what they
 # did, configured by .safe-ai-skill/policy.yaml. The copy above never deletes, so remove
 # each file here while it is byte-identical (CRs aside) to a version the kit shipped, as
@@ -1612,6 +1658,21 @@ if [ "$CONFIG_NAME" = ".claude" ] && [ -n "$POLICY_SRC" ] && [ -f "$POLICY_SRC" 
         for pack in $CHANGED_PACKS; do
           CHANGES="$CHANGES      $SAS_CLI verify approve $CONFIG_NAME/skills/ext/$pack\n"
         done
+      fi ;;
+  esac
+  # The other installs on this machine, each recorded for its own project: Claude Code
+  # never moves one by itself, so a project the kit was updated in long ago still runs
+  # the copy it got then. They are the user's to move, so this only names them.
+  case "$SAS_STATE" in
+    missing | installed*)
+      SAS_OTHERS="$(sas_others)"
+      if [ -n "$SAS_OTHERS" ]; then
+        CHANGES="$CHANGES  [notice] Other safe-ai-skill installs on this machine, each for another project or for every project at user scope, are older than this kit pins, and each still runs that copy. To move them, in your shell:\n"
+        while IFS= read -r line; do
+          CHANGES="$CHANGES      $line\n"
+        done <<SAS_EOF
+$SAS_OTHERS
+SAS_EOF
       fi ;;
   esac
   if [ -f "$GITIGNORE" ] && grep -qF ">>> solana-ai-kit config" "$GITIGNORE" \

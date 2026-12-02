@@ -158,9 +158,12 @@ Read these in order; stop at the first that matches.
 **11. safe-ai-skill.** The kit's security plugin: it gates mainnet, authority and value-moving actions, MCP tools included, and pins skills and MCPs at session start. A full install enables it in `.claude/settings.json`, but Claude Code installs a plugin from an external source only when each user runs the install, so "enabled" and "installed" are separate questions. Claude Code's install list is an internal file, read best-effort; never run `claude` here.
 ```bash
 python3 - <<'PY'
-import json, os, pathlib, platform
+import json, os, pathlib, platform, re
 def load(p):
     return json.loads(pathlib.Path(p).read_text())
+def semver(v):
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(v or "").strip())
+    return tuple(int(x) for x in m.groups()) if m else None
 pid = "safe-ai-skill@stbr"
 enabled = None
 for f in (".claude/settings.json", ".claude/settings.local.json"):  # the local file wins
@@ -170,24 +173,34 @@ for f in (".claude/settings.json", ".claude/settings.local.json"):  # the local 
         continue
     if v is not None:
         enabled = v
+try:  # the kit's pin, from the registry this install copied in
+    pin = [e for e in load(".claude/skills/skill-registry.json")["entries"] if e.get("id") == pid.split("@")[0]][0]
+except (OSError, ValueError, KeyError, IndexError):
+    pin = {}
+want = semver(pin.get("version"))
 cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
 here = os.path.realpath(".")
+behind, older = [], []
 try:
     recs = (load(os.path.join(cfg, "plugins", "installed_plugins.json")).get("plugins") or {}).get(pid, [])
     hits = [r for r in recs if r.get("scope") == "user" or os.path.realpath(r.get("projectPath") or "/nonexistent") == here]
-    installed = ", ".join("%s@%s" % (r.get("scope"), (r.get("gitCommitSha") or "?")[:7]) for r in hits) or "no"
+    installed = ", ".join("%s %s@%s" % (r.get("scope"), r.get("version") or "?", (r.get("gitCommitSha") or "?")[:7]) for r in hits) or "no"
+    for r in recs:
+        have = semver(r.get("version"))
+        if want and have and have < want:
+            if r in hits:
+                behind.append("%s %s" % (r.get("scope"), r.get("version")))
+            else:
+                older.append("%s %s %s" % (r.get("version"), r.get("scope"), r.get("projectPath") or "-"))
 except FileNotFoundError:
     installed = "no"
-except (OSError, ValueError):
+except (OSError, ValueError, AttributeError):
     installed = "unknown"
-try:
-    entry = [p for p in load(os.path.join(cfg, "plugins", "marketplaces", "stbr", ".claude-plugin", "marketplace.json"))["plugins"] if p.get("name") == "safe-ai-skill"]
-    pinned = (entry[0].get("source") or {}).get("sha", "?")[:7]
-except (OSError, ValueError, KeyError, IndexError):
-    pinned = "unknown"
 print("enabled:", enabled)
 print("installed:", installed)
-print("pinned:", pinned)
+print("pinned:", "%s@%s" % (pin.get("version") or "?", (pin.get("commit") or "?")[:7]) if pin else "unknown")
+print("behind_pin:", ", ".join(behind) or "none")
+print("older_elsewhere:", "; ".join(older) or "none")
 print("platform:", platform.system())
 print("full_install:", pathlib.Path(".claude/VERSION").is_file())
 PY
@@ -199,8 +212,10 @@ Read these in order; stop at the first that matches.
 - WARN `installed: unknown`: Claude Code's install list is unreadable here (High's read fence covers `~/`). Ask the user to run `claude plugin list` in their own shell.
 - FAIL `installed: no` and `enabled: True`: enabled but not installed, so none of its gates run. In the user's shell, in this directory: `claude plugin marketplace update stbr || claude plugin marketplace add https://github.com/solanabr/ai-kit.git; claude plugin install safe-ai-skill@stbr --scope project`. The refresh comes first because a copy of the marketplace registered before the kit listed safe-ai-skill cannot find it, and `marketplace add` leaves a registered copy as it is; where none is registered, the refresh fails and the add registers it.
 - WARN `installed: no` and `enabled: None` and `full_install: True`: an install from before safe-ai-skill was core. The same install command enables it too.
-- WARN `installed` shows a sha other than `pinned`: the plugin lags the kit's pin. `claude plugin update safe-ai-skill@stbr`.
-- OK otherwise: report its scope and sha.
+- WARN `behind_pin` other than `none`: an install this project runs is older than the kit's pin, listed as scope and version. Claude Code updates neither a plugin nor this marketplace by itself. In the user's shell, in this directory, for each scope listed: `claude plugin marketplace update stbr && claude plugin update safe-ai-skill@stbr --scope <scope>`.
+- OK otherwise: report its scope, version and sha. A version above `pinned` is fine: the marketplace follows the kit's main branch, which can be ahead of this install's kit.
+
+Then, whatever the list above said: WARN `older_elsewhere` other than `none`: other projects on this machine still run an older safe-ai-skill, each listed as version, scope and project directory. Claude Code keeps one install per project and moves none of them by itself. Give the user, for each, the line to run in their own shell, and never run it yourself, since those projects are theirs: `cd <dir> && claude plugin marketplace update stbr && claude plugin update safe-ai-skill@stbr --scope project`. For a `user` install the same, from any directory, with `--scope user`. For a directory that no longer exists, `mkdir -p <dir> && cd <dir> && claude plugin uninstall safe-ai-skill@stbr --scope project` removes its record.
 
 **12. Decision hooks.** `decisions-inject.sh` (SessionStart, SubagentStart) and `decisions-push.sh` (PreToolUse, every tool) hand the session and every subagent the user's decisions in force from the record in check 13; `decisions-report-check.sh` (SubagentStop) sends one of the kit's agents back once when its report leaves out one of its five labelled lines. It holds an agent to them where the project's instruction files carry the subagent line, or — when they don't — where the agent's own brief named the labels, as the agent-workflow commands write it; otherwise it steps aside (a plugin install, or files that predate the line until the user merges the `.upstream` copy `/update` leaves beside them). `contract:` below reports which. None of those three can block a tool call. `decisions-guard.sh` (PreToolUse) is the one that can: it refuses a subagent's write to the record, so only the main session writes it. `/update` copies the scripts and registers any the project lacks, recording the hook set it applied as `hookSetVersion` in `.claude/security.json`.
 ```bash

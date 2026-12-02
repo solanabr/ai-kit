@@ -126,11 +126,11 @@ The kit pins safe-ai-skill in its own `stbr` marketplace. A plugin release reach
 
 **How it is installed**
 
-- **Full install:** `.claude/settings.json` enables `safe-ai-skill@stbr`, but Claude Code installs a plugin from an external source only when each user runs the install, so `install.sh` runs `claude plugin install safe-ai-skill@stbr --scope project` for you. If that can't find the plugin, it refreshes the machine's copy of the `stbr` marketplace, or registers it where there is none, and tries again. When `SOLANA_AI_KIT_UPSTREAM` points at a fork and the machine has no `stbr` marketplace yet, the fork's is the one registered as `stbr`.
+- **Full install:** `.claude/settings.json` enables `safe-ai-skill@stbr`, but Claude Code installs a plugin from an external source only when each user runs the install, so `install.sh` runs `claude plugin install safe-ai-skill@stbr --scope project` for you. It refreshes the machine's copy of the `stbr` marketplace first, because a stale copy installs the version it lists; where there is none, it registers it and tries again. When `SOLANA_AI_KIT_UPSTREAM` points at a fork and the machine has no `stbr` marketplace yet, the fork's is the one registered as `stbr`.
 - **When it is skipped:** `--no-safe-ai-skill` (or `SOLANA_AI_KIT_SAFE_AI_SKILL=0`), a missing `claude` CLI, a platform with no engine build, or an install from a local clone (`SOLANA_AI_KIT_LOCAL_SRC`) unless `SOLANA_AI_KIT_SAFE_AI_SKILL=1` is set. The closing message then prints the command. Someone who clones a project that commits the kit config runs it once.
 - **Plugin install:** `solana-ai-kit@stbr` depends on `safe-ai-skill@stbr`, so installing the kit plugin installs it.
 - **`--agents` install (Codex, opencode):** its hooks are Claude Code only. Vet add-ons with its CLI instead: `npx @stbr/safe-ai-skill add skill|mcp <source>`.
-- `/doctor` reports whether it is installed and whether the installed commit matches the kit's pin.
+- `/doctor` reports whether it is installed. It and `/update` compare every install on the machine with the version the kit pins, since Claude Code keeps one per project and moves none by itself, and print the line that moves each older one.
 
 Its engine ships prebuilt for macOS and Linux (x64, arm64) and for 64-bit Windows under Git Bash. On any other platform it fails open with a notice, only Solana CLI calls still ask, and the installer skips it.
 
