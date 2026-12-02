@@ -744,7 +744,10 @@ ALLOWED = {'Bash(gh api *)', 'Read(~/.config/gh/' 'hosts.yml)',
            'Bash(docker compose down -v*)', 'Bash(docker compose down *--volumes*)',
            'Bash(docker compose down --volumes*)', 'Bash(bash -c *)'} | {'Read(%s)' % f for f in (
     '**/.env', '**/.env.local', '**/.env.*.local', '**/.env.development',
-    '**/.env.production', '**/.env.staging', '**/.env.test')}
+    '**/.env.production', '**/.env.staging', '**/.env.test')} | {'Read(%s)' % f for f in (
+    '~/.azure', '~/.azure/**', '~/.config/doctl', '~/.config/doctl/**', '~/.config/gcloud',
+    '~/.config/gcloud/**', '~/.config/helm', '~/.config/helm/**',
+    '~/.terraform.d/credentials.tfrc.json', '~/.vault-token')}
 sets = {}
 for t in '$TIERS'.split():
     deny = (json.load(open('$WORK/gen.%s.json' % t)).get('permissions') or {}).get('deny') or []
@@ -758,7 +761,7 @@ bad = sorted(r for r in varying
              if not (r.startswith('mcp__') or r.startswith('Edit(') or r in ALLOWED))
 print(' '.join(bad) or 'none')" 2>/dev/null)"
 assert_eq "none" "$VARY_KIND" \
-  "only MCP tool-name denies, Edit denies, High's dotenv Read denies and the one named Bash rule vary by tier"
+  "only MCP tool-name denies, Edit denies, High's dotenv Read denies, the gh host file's and the cloud CLI token stores' Read denies and the named Bash rules vary by tier"
 
 # The project's dotenv files follow the tier: writes denied at Medium alone, reads at
 # High alone, nothing at Off or Relaxed. .env.example and varlock's .env.schema carry no
@@ -1815,6 +1818,27 @@ need = ['Read(~/.npmrc)', 'Read(~/.git-credentials)', 'Read(~/.netrc)',
         'Read(~/.config/solana/id.json)', 'Read(~/.aws)']
 print('yes' if all(r in deny for r in need) else 'no')" 2>/dev/null)" \
     "$t keeps the wallet and the other host/registry credentials denied"
+done
+
+# Rule set 15: the credential rules follow safe-ai-skill's shared credentials.list, which
+# tests/test_safe_ai_skill_lists.sh checks entry by entry. The cloud CLIs' token stores are
+# denied at Medium and High only, so each CLI reads its own login inside the sandbox at
+# Relaxed; a wallet extension's IndexedDB store, and cat of the dotenvx and varlock key
+# stores, at every tier, with no Read() deny on those key stores, which would reach the
+# sandbox and stop their tools.
+echo "[rule set 15: credential rules from safe-ai-skill's shared list]"
+for t in $TIERS; do
+  R15="$(python3 -c "
+import json
+d = json.load(open('$WORK/gen.$t.json'))
+deny = set((d.get('permissions') or {}).get('deny') or [])
+dr = set(((d.get('sandbox') or {}).get('filesystem') or {}).get('denyRead') or [])
+print('cloud' if 'Read(~/.config/gcloud/**)' in deny and '~/.config/gcloud' in dr else 'nocloud' if not any('gcloud' in r for r in deny) else 'partial',
+      'idb' if 'Read(~/**/IndexedDB/chrome-extension_*/**)' in deny else 'noidb',
+      'cat' if 'Bash(cat *.env.keys)' in deny and 'Bash(cat ~/.varlock/*)' in deny else 'nocat',
+      'read' if any(r.startswith('Read(') and ('.env.keys' in r or 'varlock' in r) for r in deny) else 'noread')" 2>/dev/null)"
+  case "$t" in medium | high) want="cloud idb cat noread" ;; *) want="nocloud idb cat noread" ;; esac
+  assert_eq "$want" "$R15" "$t: cloud CLI token stores denied at Medium and High only; the IndexedDB wallet store and cat of the dotenvx and varlock key stores at every tier"
 done
 
 # ── the rule-set history names each number once, and ends at RULE_SET_VERSION ─

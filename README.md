@@ -235,7 +235,7 @@ Every tier refuses the irreversible on-chain commands (`--final`, `program-v4 fi
 |------|------------|---------------|--------------------------|
 | **Off** | A container or throwaway VM | Only keys and credential stores, through the Read tool; no sandbox | Only the every-tier refusals, such as `--final`; safe-ai-skill still asks on mainnet |
 | **Relaxed** (default) | Local development | SSH and GPG keys, the default wallet, cloud and registry tokens, browser profiles, shell history. The project's `.env` stays readable | Every on-chain write asks (a local validator excepted); `kill -1` refused |
-| **Medium** | Reading code you did not write | Relaxed's, plus all wallet files, session transcripts and `gh` credentials | As Relaxed, plus `gh api`, `kill -9`, `docker system prune` and publishing denied |
+| **Medium** | Reading code you did not write | Relaxed's, plus all wallet files, session transcripts, and `gh` and cloud CLI credentials | As Relaxed, plus `gh api`, `kill -9`, `docker system prune` and publishing denied |
 | **High** | A repo you distrust, or a machine with production credentials | Everything outside the working directory and toolchain, and `.env` | As Medium, plus mainnet writes, force push and `gh pr merge` denied; `git rebase` asks |
 | **Maintainer** | This kit's own repository, nothing else | As Relaxed | As Relaxed: `--final` refused, mainnet writes ask |
 

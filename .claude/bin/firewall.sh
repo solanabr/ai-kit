@@ -211,7 +211,14 @@ SECURITY = os.path.join(TARGET, SECURITY_REL)
 #           tier. The kit's secrets-guard.sh and fetch-exec-guard.sh are retired in favour
 #           of safe-ai-skill's gates; these keep the permission layer's own copy of two of
 #           secrets-guard's rules, which holds with every hook off.
-RULE_SET_VERSION = 14
+#   14 -> 15: the credential rules follow safe-ai-skill's shared credentials.list at the
+#           plugin's pin, vendored in tests/fixtures/safe-ai-skill-shared/ and checked
+#           by tests/test_safe_ai_skill_lists.sh. DENY_CLOUD_CREDENTIALS_READ and
+#           SB_HOST_CREDENTIALS add the cloud CLIs' token stores at Medium and High;
+#           DENY_BROWSER_STORES adds a wallet extension's IndexedDB store at every
+#           tier; DENY_SECRET_READS_VIA_BASH adds `cat` of the dotenvx and varlock key
+#           stores at every tier.
+RULE_SET_VERSION = 15
 # enforced.ruleIdsScope: this record lists the generated block and nothing else. Records
 # without it predate #165, when a first apply recorded the user's own rules as well.
 RULEIDS_SCOPE = "generated"
@@ -749,6 +756,25 @@ DENY_ENV_READ = [f"Read({p})" for p in ENV_FILES]
 # every tier.
 DENY_GH_HOSTS_READ = ["Read(~/.config/gh/hosts.yml)"]
 
+# Medium and High only, for the reason the gh host file is: the token stores of the cloud
+# and infrastructure CLIs (gcloud, Azure CLI, doctl, Helm, Terraform Cloud, Vault), which
+# safe-ai-skill's credentials.list has the sandbox deny from Medium. A Read() deny at
+# Relaxed would reach the sandbox too and stop each CLI reading its own login there.
+# safe-ai-skill refuses the agent's reads of them at every tier. SB_HOST_CREDENTIALS
+# carries them for the sandbox.
+DENY_CLOUD_CREDENTIALS_READ = [
+    "Read(~/.azure)",
+    "Read(~/.azure/**)",
+    "Read(~/.config/doctl)",
+    "Read(~/.config/doctl/**)",
+    "Read(~/.config/gcloud)",
+    "Read(~/.config/gcloud/**)",
+    "Read(~/.config/helm)",
+    "Read(~/.config/helm/**)",
+    "Read(~/.terraform.d/credentials.tfrc.json)",
+    "Read(~/.vault-token)",
+]
+
 DENY_CREDENTIALS = [
     # Both the bare and the /** form for every directory: a /** pattern does not match
     # the directory entry itself.
@@ -855,6 +881,9 @@ DENY_BROWSER_STORES = [
     # are ~/-anchored and also cover a browser pointed at a custom profile directory.
     "Read(~/**/Local Extension Settings)",
     "Read(~/**/Local Extension Settings/**)",
+    # Where a wallet extension keeps its vault in IndexedDB instead.
+    "Read(~/**/IndexedDB/chrome-extension_*)",
+    "Read(~/**/IndexedDB/chrome-extension_*/**)",
 ]
 
 DENY_CODE_ON_NEXT_BUILD = [
@@ -915,6 +944,14 @@ DENY_SECRET_READS_VIA_BASH = [
     "Bash(cat ~/.netrc)",
     "Bash(cat ~/.cargo/credentials*)",
     "Bash(cat ~/.claude/.credentials.json)",
+    # Key stores their own tools read, so no Read() deny, which would reach the sandbox
+    # (`sb never` in safe-ai-skill's credentials.list), as for keypairs above: dotenvx's
+    # private keys and varlock's.
+    "Bash(cat *.env.keys)",
+    "Bash(cat *.env.keys.*)",
+    "Bash(cat *.env.*.keys)",
+    "Bash(cat ~/.varlock/*)",
+    "Bash(cat ~/.config/varlock/*)",
     "Bash(less *id.json)",
     "Bash(xxd *id.json)",
     "Bash(gh auth token *)",
@@ -1657,6 +1694,12 @@ SB_HOST_CREDENTIALS = [
     "~/.kube/config",
     "~/.pypirc",
     "~/.gem/credentials",
+    "~/.azure",
+    "~/.config/doctl",
+    "~/.config/gcloud",
+    "~/.config/helm",
+    "~/.terraform.d/credentials.tfrc.json",
+    "~/.vault-token",
 ]
 
 SB_BROWSER_STORES = [
@@ -1908,6 +1951,7 @@ def plan(tier):
     if medium_up:
         deny_extra.append(DENY_GH_API)
         deny_extra.append(DENY_GH_HOSTS_READ)
+        deny_extra.append(DENY_CLOUD_CREDENTIALS_READ)
         deny_extra.append(DENY_PROCESS_KILL)
         deny_extra.append(DENY_DOCKER_DESTRUCTIVE)
         deny_extra.append(DENY_BASH_C)
@@ -1927,8 +1971,9 @@ def plan(tier):
         "permissions.ask": [ASK_HIGH] if high else [],
         # Tier-varying deny groups, all of them: DENY_SELF_PROTECTION,
         # DENY_GIT_CONFIG_AND_HOOKS and DENY_ENV_READ at High, DENY_ENV_WRITE at Medium
-        # alone, DENY_GH_API, DENY_GH_HOSTS_READ, DENY_PROCESS_KILL,
-        # DENY_DOCKER_DESTRUCTIVE and DENY_BASH_C at Medium and High, and the four MCP
+        # alone, DENY_GH_API, DENY_GH_HOSTS_READ, DENY_CLOUD_CREDENTIALS_READ,
+        # DENY_PROCESS_KILL, DENY_DOCKER_DESTRUCTIVE and DENY_BASH_C at Medium and High,
+        # and the four MCP
         # groups appended after the Off early-return below.
         #
         # DENY_GH_API, DENY_PROCESS_KILL, DENY_DOCKER_DESTRUCTIVE and DENY_BASH_C are the
