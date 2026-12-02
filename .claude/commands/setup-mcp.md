@@ -20,9 +20,9 @@ Never read `.env` — safe-ai-skill denies it while it is on, High denies it reg
    It prints one `KEY set|empty` line per key and never a value. Skip keys it reports as `set` unless the user asks to replace one; for a replacement, print the edit for the user to make rather than rewriting the file. On `HELPER_UNAVAILABLE`, ask which keys they want to set instead of guessing.
 3. For each remaining key below, in order, ask the user to paste a value or say "skip". Append accepted values; leave skipped keys alone; never echo a value back.
    ```bash
-   printf '%s=%s\n' "$KEY" "$VALUE" >> .env
+   printf '%s=%s\n' "$NAME" "$VALUE" >> .env
    ```
-   Append, never read-modify-write: there is nothing to read first. If the append is refused (Medium denies `.env` writes), print the line for the user to run.
+   `NAME` holds the key's name and `VALUE` the pasted value; or write both as literals. Never print a variable whose name looks like a secret, such as `$KEY` or `$HELIUS_API_KEY`: safe-ai-skill refuses printing one at every tier, even into a file. Append, never read-modify-write: there is nothing to read first. If the append is refused (Medium denies `.env` writes), print the line for the user to run.
 
    MCP server key (the only one `.mcp.json` reads):
    - `HELIUS_API_KEY`: Helius RPC and DAS API for the `helius` MCP server (https://dev.helius.xyz)

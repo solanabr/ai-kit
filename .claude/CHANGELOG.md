@@ -312,6 +312,7 @@ All notable changes to solana-ai-kit.
   - The docs name the report pages, the second composition exception, `/ship`'s merge-method step and `/decide`'s Sonnet triage.
   - The kit's own `CLAUDE.md` carries the newest-instruction rule.
 - **`/update` gitignores `.claude/context/` on an existing install.** `install.sh` has ignored it since 2.0.0, but `/update`'s backfill never added it. A 1.x install that updated could therefore commit `/crew`'s stage file, and the handoffs `/rundown --handoff` writes, which append the decision record's export. `tests/test_update_migrations.sh` asserts the line lands once across two updates.
+- **`/setup-mcp` can write keys while safe-ai-skill is on.** Its append line, `printf '%s=%s\n' "$KEY" "$VALUE" >> .env`, printed a variable named `KEY`, and safe-ai-skill refuses printing a secret-named variable at every tier, even into a file. The line now prints `$NAME` and `$VALUE`, and the step says not to print a variable such as `$HELIUS_API_KEY` either. It writes the same line to `.env`; Medium still refuses the write, and the step still prints the line for the user there.
 
 ### Removed
 - **`secrets-guard` and `fetch-exec-guard` are retired: safe-ai-skill gates what they did** (`RULE_SET_VERSION` 14, `HOOK_SET_VERSION` 5). Since the pin moved to 1.3.4, every Bash call went through both kit guards and safe-ai-skill's gates for the same rules, so one command could prompt twice, and a kit `ask` overrode a safe-ai-skill `allow`. safe-ai-skill now carries those rules, configured by `.safe-ai-skill/policy.yaml`:
