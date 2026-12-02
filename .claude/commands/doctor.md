@@ -7,7 +7,7 @@ Run the thirteen checks below, then report. Status values: `OK` healthy, `WARN` 
 
 ## Checks
 
-**1. Core toolchain.** `node --version`, `npm --version`. OK when both exist and node is 18+. Missing: `brew install node` / `npm install -g @anthropic-ai/claude-code`. `claude --version` gives the Claude Code version. If it is refused — firewall rule sets before 9 deny every nested `claude`, `--version` included — or fails, report the version as `unknown`; the user sees it in `/status`.
+**1. Core toolchain.** `node --version`, `npm --version`. OK when both exist and node is 18+. Missing: `brew install node` / `npm install -g @anthropic-ai/claude-code`. `claude --version` gives the Claude Code version. If it is refused — firewall rule sets before 9 deny every nested `claude`, `--version` included — or fails, report the version as `unknown`; the user sees it in `/status`. WARN below 2.1.295: safe-ai-skill's hooks still run, but this version ignores their `onFailure`, so a gate whose engine cannot start lets the call through instead of blocking it: `claude update`.
 
 **2. Solana CLI and cluster.** `solana --version`; `solana config get | grep "RPC URL"`; `solana balance --url devnet`.
 - WARN devnet balance 0: `solana airdrop 2 --url devnet`
@@ -23,7 +23,7 @@ Run the thirteen checks below, then report. Status values: `OK` healthy, `WARN` 
 - FAIL `-` prefix (uninitialized): `git submodule update --init --recursive`
 - WARN `+` prefix (checkout differs from the recorded SHA): `git submodule update --recursive`, or `/resync` if intentional
 
-**5. Environment keys.** Expected names come from `.env.example`, which is tracked and holds no values. What is actually set comes from the names-and-presence helper, which prints one `KEY set|empty` line per key and never a value. Do not read `.env` — safe-ai-skill denies it while it is on, High denies it regardless, and a value read into the transcript has already left the machine.
+**5. Environment keys.** Expected names come from `.env.example`, which is tracked and holds no values. What is actually set comes from the names-and-presence helper, which prints one `KEY set|empty` line per key and never a value. Do not read `.env`: a value read into the transcript has already left the machine, and High denies the read, as safe-ai-skill does at High.
 ```bash
 grep -oE '^[A-Z_]+=' .env.example 2>/dev/null | tr -d = | sort -u   # expected names
 bash .claude/bin/env-keys.sh 2>/dev/null || echo "HELPER_UNAVAILABLE"

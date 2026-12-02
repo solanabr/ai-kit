@@ -33,7 +33,7 @@ Run it from your project's root. Browse every agent, command and skill pack on t
 
 ## Quick start
 
-You need Claude Code, git and Node.js; program work also needs the Solana toolchain (Rust, the Solana CLI, Anchor). `/doctor` checks all of it after the install.
+You need Claude Code 2.1.295 or newer, git and Node.js; program work also needs the Solana toolchain (Rust, the Solana CLI, Anchor). `/doctor` checks all of it after the install.
 
 **1. Install** from your project's root. An existing `CLAUDE.md` is saved as `CLAUDE.md.bak` and replaced, so merge your own rules back in afterwards; an existing `.mcp.json` is kept.
 
