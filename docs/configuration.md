@@ -54,7 +54,7 @@ Google's server for real performance traces and Core Web Vitals. It drives a Chr
 claude mcp add surfpool -- surfpool mcp
 ```
 
-Needs the `surfpool` CLI on your `PATH`: `brew install txtx/taps/surfpool`, or `curl -L https://surfpool.run/install | sh`.
+Needs the `surfpool` CLI on your `PATH`: `brew install txtx/taps/surfpool`, or `curl -sL https://run.surfpool.run/ | bash`.
 
 #### Chainstack
 

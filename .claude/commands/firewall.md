@@ -17,14 +17,8 @@ Report the declared tier, the enforced tier, whether they agree, and the recorde
 
 ## Switch — `/firewall <tier>`
 
-1. `bash .claude/bin/firewall.sh apply <tier>` — it records the tier in `.claude/security.json` and replaces the generated `permissions` + `sandbox` block in `.claude/settings.json` wholesale.
-2. If the script takes no tier argument, set it first, then apply with no argument:
-   ```bash
-   python3 -c "import json;p='.claude/security.json';d=json.load(open(p));d.setdefault('declared',{})['tier']='<tier>';json.dump(d,open(p,'w'),indent=2)"
-   bash .claude/bin/firewall.sh apply
-   ```
-   Write it through Bash, not the Edit tool: at `high`, `Edit(/.claude/security.json)` is denied so an agent cannot rewrite its own policy. The Bash form works at every tier.
-3. Report the script's change list (rules added, rules removed) and any `note:` lines, and tell the user to restart Claude Code.
+1. `bash .claude/bin/firewall.sh apply <tier>` — it records the tier in `.claude/security.json` and replaces the generated `permissions` + `sandbox` block in `.claude/settings.json` wholesale. Write neither file yourself: safe-ai-skill asks before code that edits the kit's security config, and at `high` the kit denies the agent's Edit on it.
+2. Report the script's change list (rules added, rules removed) and any `note:` lines, and tell the user to restart Claude Code.
 
 ## Guardrails
 

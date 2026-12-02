@@ -23,7 +23,7 @@ Optional packs this work often wants, when the project has not installed them: `
 - Account space is `T::DISCRIMINATOR.len() + T::INIT_SPACE` with `#[derive(InitSpace)]`.
 - Every `#[error_code]` enum starts at 6000, so a second enum needs its own `#[error_code(offset = N)]` range or its codes collide with the first. Duplicate mutable accounts are rejected unless marked `dup`.
 - The TS client package is `@anchor-lang/core`. IDLs live in Program Metadata and are consumed with `declare_program!`.
-- `anchor init` scaffolds Rust LiteSVM tests under `programs/<name>/tests/`, and `anchor test` runs against Surfpool. Rebuild before testing, because the `.so` is embedded at test-compile time.
+- `anchor init` scaffolds Rust LiteSVM tests under `programs/<name>/tests/`, and `anchor test --provider.cluster localnet` runs against Surfpool. Without that flag, when `[provider] cluster` in Anchor.toml is not localnet, `anchor test` deploys to that cluster instead, mainnet included. Rebuild before testing, because the `.so` is embedded at test-compile time.
 - Validate stored PDAs with `bump = account.bump` rather than re-deriving the bump.
 
 ## Handoffs

@@ -7,7 +7,7 @@ Deploy the workspace program(s) to the cluster in $ARGUMENTS (default `devnet`).
 
 ## Devnet
 
-1. `solana config get` and `solana address`: confirm the RPC URL and the deployer. Keep keypair paths under `~/.config/solana/` out of commands (the secrets hook blocks them) and rely on the configured default signer.
+1. `solana config get` and `solana address`: confirm the RPC URL and the deployer. Rely on the configured default signer, and keep keypair paths under `~/.config/solana/` out of commands: safe-ai-skill refuses one anywhere but in a Solana CLI's own signer flag.
 2. New program: `anchor keys sync` so `declare_id!` and `Anchor.toml` match `target/deploy/<name>-keypair.json`, then rebuild with `/build-program`. Skipping this gives `DeclaredProgramIdMismatch` at runtime.
 3. Fund: `solana airdrop 2` (rate-limited; fall back to the web faucet). Cost: `solana rent <size of the .so in bytes>`; the deploy needs about twice that until the buffer closes.
 4. Deploy with the cluster in the command, so the approval prompt shows it: `anchor deploy --provider.cluster devnet`, or `solana program deploy target/deploy/<name>.so -u devnet`.
