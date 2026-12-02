@@ -228,6 +228,21 @@ assert_eq "no" "$(printf '%s' "$FW_OUT" | grep -q 'firewall rule set v' && echo 
 assert_eq "maintainer" "$(fw_tier)" "/update leaves the declared tier for the user to change"
 assert_eq "no" "$(grep -q '"git submodule \*"' "$FW_SETTINGS" && echo yes || echo no)" \
   "/update writes no maintainer rule into settings.json"
+# firewall.sh now writes it as tier relaxed plus "maintainer": true, which safe-ai-skill
+# can read. /update reads that form as the maintainer tier too.
+python3 -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+d["tier"] = "relaxed"
+d["maintainer"] = True
+json.dump(d, open(sys.argv[1], "w"), indent=2)' "$FW_SECURITY"
+FW_OUT="$(fw_update)"
+assert_contains "$FW_OUT" "declares the maintainer tier" "a maintainer marker beside tier relaxed is reported by /update"
+assert_eq "no" "$(printf '%s' "$FW_OUT" | grep -q 'firewall rule set v' && echo yes || echo no)" \
+  "...and the tier is not re-applied"
+python3 -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+d.pop("maintainer", None)
+json.dump(d, open(sys.argv[1], "w"), indent=2)' "$FW_SECURITY"
 
 # #308: the same file on one line (json.dump's default). A line match read the last
 # "tier" on it, enforced.tier, and glued every digit on the line into the rule set, so

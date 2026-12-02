@@ -223,6 +223,40 @@ TIERS = ("off", "relaxed", "medium", "high")
 MAINTAINER_BASE = "relaxed"
 RANK = {t: i for i, t in enumerate(TIERS)}
 RANK["maintainer"] = RANK[MAINTAINER_BASE]
+
+
+def kit_tier(record):
+    """The tier a security.json record (the file, or its `enforced` block) names.
+
+    The maintainer tier is written as its base tier plus `"maintainer": true`, never as a
+    `tier` value: safe-ai-skill reads `tier`, `declared.tier` and `enforced.tier` as
+    raise-only hints and notes a name it cannot parse at every session start. A
+    `"tier": "maintainer"` written before that still reads as maintainer.
+    """
+    if not isinstance(record, dict):
+        return None
+    t = record.get("tier")
+    if t == "maintainer" or (record.get("maintainer") is True and t in (None, "", MAINTAINER_BASE)):
+        return "maintainer"
+    return t
+
+
+def with_tier(record, tier):
+    """A copy of `record` naming `tier` the way kit_tier reads it back: the maintainer tier
+    as its base tier, with `"maintainer": true` right after `tier`."""
+    if "tier" not in record:
+        record = dict({"tier": None}, **record)
+    out = {}
+    for k, v in record.items():
+        if k == "maintainer":
+            continue
+        if k != "tier":
+            out[k] = v
+            continue
+        out["tier"] = MAINTAINER_BASE if tier == "maintainer" else tier
+        if tier == "maintainer":
+            out["maintainer"] = True
+    return out
 MARK = "@@KIT-GROUP@@"          # serializes to a blank line; never the last element
 
 # ===========================================================================
@@ -2403,7 +2437,7 @@ if security is None:
 if not isinstance(security, dict):
     die("%s does not contain a JSON object" % SECURITY_REL)
 
-declared = security.get("tier")
+declared = kit_tier(security)
 if not declared:
     # /firewall's fallback path writes declared.tier; honor it as an input alias and
     # normalize it back into the canonical top-level `tier` on write.
@@ -2411,6 +2445,7 @@ if not declared:
     if isinstance(nested, dict):
         declared = nested.get("tier")
 enforced_before = security.get("enforced") if isinstance(security.get("enforced"), dict) else {}
+enforced_tier = kit_tier(enforced_before)
 
 if MODE == "show":
     live = set()
@@ -2420,16 +2455,16 @@ if MODE == "show":
             live.update(e for e in (node.get(last) or []) if isinstance(e, str))
     recorded = set(enforced_before.get("ruleIds") or [])
     print("declared tier : %s" % (declared or "none (defaults to relaxed)"))
-    print("enforced tier : %s" % (enforced_before.get("tier") or "none — never applied"))
+    print("enforced tier : %s" % (enforced_tier or "none — never applied"))
     print("rule set      : v%s" % (enforced_before.get("ruleSetVersion") or "-"))
     print("target        : %s" % (enforced_before.get("target") or SETTINGS_REL))
     print("recorded      : %d rules" % len(recorded))
     print("absent        : %d recorded rules missing from %s" % (len(recorded - live), SETTINGS_REL))
-    if declared and enforced_before.get("tier") and declared != enforced_before.get("tier"):
+    if declared and enforced_tier and declared != enforced_tier:
         print("drift         : declared '%s' has not been applied; run: firewall.sh apply" % declared)
     if recorded - live:
         print("drift         : settings.json lost rules the last apply wrote; re-apply")
-    if "maintainer" in (declared, enforced_before.get("tier")):
+    if "maintainer" in (declared, enforced_tier):
         print("WARNING       : maintainer tier — guard hooks editable and `claude mcp add` "
               "allowed. Only for working on the kit itself; never commit it as the default.")
     raise SystemExit(0)
@@ -2499,7 +2534,7 @@ def removable(path, entry):
 
 
 print("firewall: %s -> %s%s" % (
-    enforced_before.get("tier") or "unapplied", tier, " (dry run)" if DRY else ""))
+    enforced_tier or "unapplied", tier, " (dry run)" if DRY else ""))
 
 rule_ids = []
 seen_ids = set()
@@ -2575,16 +2610,16 @@ digest = hashlib.sha256(
     json.dumps(fingerprint, sort_keys=True, separators=(",", ":")).encode("utf-8")
 ).hexdigest()
 
-security["tier"] = tier
+security = with_tier(security, tier)
 security.pop("declared", None)
-security["enforced"] = {
+security["enforced"] = with_tier({
     "tier": tier,
     "ruleSetVersion": RULE_SET_VERSION,
     "target": SETTINGS_REL,
     "sha256": digest,
     "ruleIds": rule_ids,
     "ruleIdsScope": RULEIDS_SCOPE,
-}
+}, tier)
 
 settings_text = dump(settings)
 security_text = dump(security)

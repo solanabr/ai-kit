@@ -94,8 +94,10 @@ for k in ("denyRead", "allowRead", "denyWrite", "allowWrite"):
     live |= set((sb.get("filesystem") or {}).get(k) or [])
 enf = sec.get("enforced") or {}
 rec = set(enf.get("ruleIds") or [])
-print("declared:", sec.get("tier") or (sec.get("declared") or {}).get("tier") or "none")
-print("enforced:", enf.get("tier") or "none")
+def tier(r):  # the maintainer tier is written as relaxed plus "maintainer": true
+    return "maintainer" if r.get("maintainer") is True and r.get("tier") in (None, "", "relaxed") else r.get("tier")
+print("declared:", tier(sec) or (sec.get("declared") or {}).get("tier") or "none")
+print("enforced:", tier(enf) or "none")
 print("live_rules:", len(live), "recorded:", len(rec), "absent:", len(rec - live))
 print("fence:", fence(cfg), "fence_local:", fence(loc))
 print("sandbox:", (cfg.get("sandbox") or {}).get("enabled"), "sandbox_local:", (loc.get("sandbox") or {}).get("enabled"))

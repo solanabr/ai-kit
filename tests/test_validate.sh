@@ -133,6 +133,15 @@ OUT="$(cd "$TEMP_DIR" && bash validate.sh 2>&1)" && RC=0 || RC=$?
 assert_eq "1" "$RC" "validate.sh fails when security.json declares the maintainer tier"
 assert_contains "$OUT" "declares the maintainer tier" "the failure names the maintainer tier"
 cp "$TEMP_DIR/security.json.orig" "$TEMP_DIR/.claude/security.json"
+# The form firewall.sh writes: relaxed plus the maintainer marker, declared and enforced.
+python3 -c 'import json, sys
+d = json.load(open(sys.argv[1])); d["maintainer"] = True; d["enforced"]["maintainer"] = True
+json.dump(d, open(sys.argv[1], "w"), indent=2)' "$TEMP_DIR/.claude/security.json"
+OUT="$(cd "$TEMP_DIR" && bash validate.sh 2>&1)" && RC=0 || RC=$?
+assert_eq "1" "$RC" "validate.sh fails when security.json carries the maintainer marker beside tier relaxed"
+assert_contains "$OUT" "declares the maintainer tier" "...naming the maintainer tier"
+assert_contains "$OUT" "enforced records the maintainer tier" "...and the enforced record"
+cp "$TEMP_DIR/security.json.orig" "$TEMP_DIR/.claude/security.json"
 python3 -c 'import json, sys
 d = json.load(open(sys.argv[1]))
 d["permissions"]["deny"] = [r for r in d["permissions"]["deny"] if r not in ("Edit(/.claude/hooks/**)", "Bash(claude mcp add*)", "Edit(/.safe-ai-skill/**)")]

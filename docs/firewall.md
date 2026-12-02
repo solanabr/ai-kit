@@ -226,7 +226,7 @@ Four groups of `Bash` rules vary. `Bash(gh api *)` arrived in rule set 5 because
 
 ### The maintainer tier
 
-`maintainer` is a fifth value for `security.json`'s `tier`, and it is **only for working on the solana-ai-kit repository itself — never a user project** ([#162](https://github.com/solanabr/ai-kit/issues/162)). The firewall is right for a project and obstructs work on the kit: it denies editing the guard hooks the kit is made of, and `claude mcp add`. No local settings file can lift either, because a `deny` from any scope wins.
+`maintainer` is a fifth tier, and it is **only for working on the solana-ai-kit repository itself — never a user project** ([#162](https://github.com/solanabr/ai-kit/issues/162)). The firewall is right for a project and obstructs work on the kit: it denies editing the guard hooks the kit is made of, and `claude mcp add`. No local settings file can lift either, because a `deny` from any scope wins.
 
 It is Relaxed — the default, so maintainers keep dogfooding what users run — minus exactly three denies, plus one sandbox exclusion:
 
@@ -237,7 +237,7 @@ It is Relaxed — the default, so maintainers keep dogfooding what users run —
 | no `Edit(/.safe-ai-skill/**)` | the kit repo holds the `policy.yaml` `install.sh` ships |
 | `git submodule *` in `excludedCommands` | Claude Code's own sandbox refuses shell writes under the project's `.claude/` (measured for `skills/`, `hooks/` and `commands/`, which no kit rule names), so `git submodule update --init` cannot write the packs under `.claude/skills/ext/`. Excluding the command runs it unsandboxed; like every exclusion, that lifts the sandbox for the whole command line |
 
-Everything else, hooks included, is Relaxed's: the hooks read an unknown tier name as `relaxed`. Edits to `.claude/settings.json` and `.claude/security.json` need no change, because Relaxed has permitted them since rule set 4; what remains there is Claude Code's own protected-path prompt.
+Everything else, hooks included, is Relaxed's. `security.json` records the tier as `"tier": "relaxed"` with `"maintainer": true` beside it, in the file and in `enforced`, so the hooks read Relaxed. safe-ai-skill reads Relaxed too: it takes `tier`, `declared.tier` and `enforced.tier` as hints and notes a name it does not know at every session start, as it did for the `"tier": "maintainer"` earlier applies wrote, which `firewall.sh` still accepts. Edits to `.claude/settings.json` and `.claude/security.json` need no change, because Relaxed has permitted them since rule set 4; what remains there is Claude Code's own protected-path prompt.
 
 Four things keep it out of user projects. `firewall.sh` refuses it unless `CLAUDE-solana.md` and `install.sh` sit at the project root, which no install ever creates. `install.sh --tier` does not accept it. `/update` reports a declared `maintainer` and re-applies nothing. And `validate.sh` fails when it is the committed default, since `install.sh` copies the kit's `security.json` into every new project. `/doctor` reports it as a failure on any project, the kit repo included, so it is not forgotten. Adding it changed no other tier's rules, so `RULE_SET_VERSION` stayed at 8.
 

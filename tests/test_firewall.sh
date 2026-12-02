@@ -1383,7 +1383,8 @@ s = json.load(open(sys.argv[1]))
 deny = (s.get('permissions') or {}).get('deny') or []
 dw = ((s.get('sandbox') or {}).get('filesystem') or {}).get('denyWrite') or []
 fence = [r for r in deny if sys.argv[2] in r] + [p for p in dw if p.startswith(sys.argv[2])]
-tier = (json.load(open(sys.argv[3])).get('enforced') or {}).get('tier')
+e = json.load(open(sys.argv[3])).get('enforced') or {}
+tier = 'maintainer' if e.get('maintainer') is True else e.get('tier')
 print(tier, ' '.join(fence) or 'none', 'yes' if 'Bash(git --exec-path=*)' in deny else 'no')" "$MONO/app/.claude/settings.json" "$MCOMMON" "$MONO/app/.claude/security.json" 2>/dev/null)" \
     "monorepo at maintainer: no fence on the parent's .git, and git --exec-path= is denied"
   if [ "$FAIL" -ne "$FAIL_BEFORE" ]; then
@@ -1618,23 +1619,49 @@ flags = [x for x in r if x.startswith('Bash(claude *--')]
 print('yes' if flags and all(x in m for x in flags) else 'no',
       'yes' if 'Bash(claude *--dangerously-skip-permissions*)' in m else 'no')" 2>/dev/null)" \
   "maintainer keeps every nested-claude policy-weakening flag deny Relaxed has"
-assert_eq "maintainer maintainer" "$(python3 -c "
+# safe-ai-skill reads tier, declared.tier and enforced.tier as hints and notes a name it
+# cannot parse at every session start, so maintainer is written as its base tier plus a
+# marker, declared and enforced alike, and never as a tier value.
+assert_eq "relaxed True relaxed True" "$(python3 -c "
 import json
 d = json.load(open('$WORK/proj/.claude/security.json'))
-print(d.get('tier'), (d.get('enforced') or {}).get('tier'))" 2>/dev/null)" \
-  "security.json records maintainer as declared and enforced"
+e = d.get('enforced') or {}
+print(d.get('tier'), d.get('maintainer'), e.get('tier'), e.get('maintainer'))" 2>/dev/null)" \
+  "security.json records maintainer as relaxed plus a maintainer marker, declared and enforced"
+assert_eq "tier maintainer" "$(python3 -c "
+import json
+print(' '.join(list(json.load(open('$WORK/proj/.claude/security.json')))[1:3]))" 2>/dev/null)" \
+  "...with the marker right after tier"
 SHOW_OUT="$( (cd "$WORK/proj" && bash .claude/bin/firewall.sh show) 2>&1 || true)"
 assert_contains "$SHOW_OUT" "WARNING" "firewall.sh show flags a maintainer tier"
+assert_contains "$SHOW_OUT" "declared tier : maintainer" "firewall.sh show reads the marker as the declared tier"
+assert_contains "$SHOW_OUT" "enforced tier : maintainer" "...and as the enforced one"
 fw maintainer
 assert_cmd_success "cmp -s '$WORK/gen.maintainer.json' '$WORK/proj/.claude/settings.json'" \
   "applying maintainer twice is byte-identical"
 fw relaxed
 assert_cmd_success "cmp -s '$WORK/maint-relaxed.json' '$WORK/proj/.claude/settings.json'" \
   "relaxed -> maintainer -> relaxed restores the relaxed bytes exactly"
+assert_cmd_success "cmp -s '$WORK/maint-relaxed-sec.json' '$WORK/proj/.claude/security.json'" \
+  "...and security.json's, the maintainer marker gone"
 fw high
 fw maintainer
 assert_cmd_success "cmp -s '$WORK/gen.maintainer.json' '$WORK/proj/.claude/settings.json'" \
   "high -> maintainer leaves no High-only rule behind"
+# A security.json an older apply wrote names the tier itself; it still applies as maintainer.
+python3 -c "
+import json
+p = '$WORK/proj/.claude/security.json'
+d = json.load(open(p)); d.pop('maintainer', None); d['tier'] = 'maintainer'
+json.dump(d, open(p, 'w'), indent=2)"
+(cd "$WORK/proj" && CLAUDE_PROJECT_DIR="$WORK/proj" bash .claude/bin/firewall.sh apply) > /dev/null 2>&1 || true
+assert_cmd_success "cmp -s '$WORK/gen.maintainer.json' '$WORK/proj/.claude/settings.json'" \
+  "a security.json declaring tier maintainer, as written before the marker, still applies as maintainer"
+assert_eq "relaxed True" "$(python3 -c "
+import json
+d = json.load(open('$WORK/proj/.claude/security.json'))
+print(d.get('tier'), d.get('maintainer'))" 2>/dev/null)" \
+  "...and is rewritten with the marker"
 fw relaxed
 rm -f "$WORK/proj/CLAUDE-solana.md" "$WORK/proj/install.sh"
 # The hooks read an unknown tier as relaxed, which is what lets maintainer reuse them

@@ -1103,6 +1103,8 @@ except Exception:
 if not isinstance(d, dict):
     d = {}
 t = d.get("tier")
+if d.get("maintainer") is True and t in (None, "", "relaxed"):
+    t = "maintainer"  # firewall.sh writes it as relaxed plus this marker
 if not t and isinstance(d.get("declared"), dict):
     t = d["declared"].get("tier")
 e = d.get("enforced") if isinstance(d.get("enforced"), dict) else {}
