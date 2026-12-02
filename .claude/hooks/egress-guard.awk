@@ -995,7 +995,7 @@ BEGIN {
 # variable or an expanded home passes it) and the kill rules sit at Medium+High
 # (so Relaxed can kill stuck validators).  This pass is
 # the every-tier floor: a catastrophic target in any spelling, `kill` of PID -1,
-# and pkill/killall of a peer agent (claude/codex/orca).
+# and pkill/killall of a peer agent (claude/codex/opencode/orca, as a whole word).
 #
 # Targets are expanded the way the shell would: ~, $HOME and the known path vars to
 # their values, in-command `VAR=value` assignments to theirs, and an unknown
@@ -1059,15 +1059,93 @@ function kill_scan(T, n,   last) {
   return ""
 }
 # pkill/killall naming a peer agent.  Killing node/vitest workers by name stays
-# allowed; only claude, codex and orca (any case) are refused.
-function pkill_scan(c0, T, n,   i, a) {
+# allowed; only a coding agent's process is refused, and only when a pattern names it
+# as a whole word (agent_named), so `pkill -f` on a path that merely contains one
+# (/Users/me/dev/myclaudeproj/.anchor/test-ledger, orca-whirlpools-keeper) runs.  The
+# same rules as safe-ai-skill's kill guard.  Every operand is read, and so is
+# everything after `--`; a flag is not, except killall's -c with its name attached.
+# Not caught: a letter escape inside double quotes (pkill -f "\bclaude\b"), since
+# split_cmd drops a backslash there whatever follows it, so the pattern arrives as
+# bclaudeb.  The single-quoted and bare forms are caught.
+function pkill_scan(c0, T, n,   i, a, dd) {
+  dd = 0
   for (i = CWI + 1; i <= n; i++) {
     a = unmark(T[i])
-    if (a ~ /^-/ && a !~ /[A-Za-z].*claude|codex|orca/) continue   # a flag with no agent name attached
-    if (a ~ /[Cc][Ll][Aa][Uu][Dd][Ee]|[Cc][Oo][Dd][Ee][Xx]|[Oo][Rr][Cc][Aa]/)
-      return c0 " targets a peer agent process (claude, codex or orca) by name"
+    if (!dd && a == "--") { dd = 1; continue }
+    if (!dd && a ~ /^-/) {
+      if (!(c0 == "killall" && a ~ /^-c./ && agent_named(substr(a, 3)))) continue
+    } else if (!agent_named(a)) continue
+    return c0 " targets a peer agent process (claude, codex, opencode or orca) by name"
   }
   return ""
+}
+# The coding agents a name pattern may not target, and the package names their installs
+# run under, each alone or followed by `-` and dotted versions or platform words
+# (claude-code-2.1.300-darwin-arm64, codex-aarch64-apple-darwin).
+function agent_init(   k, A) {
+  if (AGENT_N) return
+  AGENT_N = split("claude claude-code claude-agent-sdk codex codex-sdk opencode opencode-ai orca", AGENTS, " ")
+  k = split("darwin linux windows win32 apple pc unknown gnu musl msvc x86_64 x64 aarch64 arm64 baseline", A, " ")
+  for (; k > 0; k--) AGENT_PLATFORM[A[k]] = 1
+}
+# 1 when pattern p names a coding agent: one of its words, lowercased, is an agent word.
+# A backslash escape reads as the regular expression reads it: \b \B \s \S \w \W \d \D
+# \< \> \` \' split words, and any other escaped character is itself.  The words are read
+# twice, the second time with each ?- or *-quantified character left out, as when it
+# matches nothing (claudes?, clau.*de).
+function agent_named(p,   L, i, c, d, t, s) {
+  agent_init()
+  t = ""; L = length(p)
+  for (i = 1; i <= L; i++) {
+    c = substr(p, i, 1)
+    if (c != "\\") { t = t agent_lower(c); continue }
+    if (i == L) break
+    d = substr(p, ++i, 1)
+    if (index("bBsSwWdD<>`" SQ, d)) t = t " "
+    else t = t agent_lower(d)
+  }
+  s = ""; L = length(t)
+  for (i = 1; i <= L; i++) {
+    c = substr(t, i + 1, 1)
+    if (c == "?" || c == "*") { i++; continue }
+    s = s substr(t, i, 1)
+  }
+  return agent_in_words(t) || agent_in_words(s)
+}
+# One character, ASCII letters lowercased and anything else as it is.  The text is read a
+# byte at a time, and tolower() or a regex on one byte of a multibyte character exits
+# macOS awk in a UTF-8 locale, so only index() looks at it.
+function agent_lower(c,   k) {
+  k = index("ABCDEFGHIJKLMNOPQRSTUVWXYZ", c)
+  return k ? substr("abcdefghijklmnopqrstuvwxyz", k, 1) : c
+}
+# 1 when a word of t is an agent word.  Words are runs of letters, digits, - and _, and a
+# . between two digits; leading and trailing - and _ are taken off.
+function agent_in_words(t,   L, i, c, w, nw, W, k) {
+  w = ""; L = length(t)
+  for (i = 1; i <= L; i++) {
+    c = substr(t, i, 1)
+    if (index("abcdefghijklmnopqrstuvwxyz0123456789_-", c) || (c == "." && i > 1 && i < L && index("0123456789", substr(t, i - 1, 1)) && index("0123456789", substr(t, i + 1, 1)))) w = w c
+    else w = w " "
+  }
+  nw = split(w, W, " ")
+  for (k = 1; k <= nw; k++) {
+    w = W[k]; sub(/^[-_]+/, "", w); sub(/[-_]+$/, "", w)
+    if (w != "" && agent_word(w)) return 1
+  }
+  return 0
+}
+function agent_word(w,   k, a, np, P, j) {
+  for (k = 1; k <= AGENT_N; k++) {
+    a = AGENTS[k]
+    if (w == a) return 1
+    if (substr(w, 1, length(a) + 1) != a "-") continue
+    np = split(substr(w, length(a) + 2), P, "-")
+    for (j = 1; j <= np; j++)
+      if (!(P[j] in AGENT_PLATFORM) && P[j] !~ /^[0-9]+(\.[0-9]+)+$/) break
+    if (np > 0 && j > np) return 1
+  }
+  return 0
 }
 function rmkill_assign(ST, nst,   q, ng, G, g, n, T, i, nm) {
   for (q = 1; q <= nst; q++) {

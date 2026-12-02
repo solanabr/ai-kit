@@ -82,7 +82,10 @@ kit_parse
 case $KIT_CMD in
   *"\$'"* | *rm\ * | *rm$KIT_NL* | *kill* | *pkill* | *killall*)
     if [ -f "$HOOK_DIR/lib-tokenize.awk" ] && [ -f "$HOOK_DIR/egress-guard.awk" ]; then
-      RMK=$(printf '%s\n' "$KIT_CMD" | KIT_RMKILL=1 KIT_CWD="${KIT_CWD:-$PWD}" \
+      # LC_ALL=C: in a UTF-8 locale macOS awk exits on a byte that is not a whole
+      # character (a $'\x..' escape, or one byte of é taken alone), and an exit here
+      # reads as no verdict, which let the rest of the command through.
+      RMK=$(printf '%s\n' "$KIT_CMD" | LC_ALL=C KIT_RMKILL=1 KIT_CWD="${KIT_CWD:-$PWD}" \
         awk -f "$HOOK_DIR/lib-tokenize.awk" -f "$HOOK_DIR/egress-guard.awk" 2>/dev/null) || RMK=
       case $RMK in
         RM\ *) kit_deny "This command ${RMK#RM } — denied at every tier. Remove a specific path, not a home/root/project target or an unquoted variable that could be empty. Ordinary cleanup (./build dirs, a scratch subpath) is unaffected." ;;

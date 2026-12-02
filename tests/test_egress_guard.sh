@@ -514,6 +514,74 @@ for TIER in off relaxed high; do
     expect "$TIER" PASS "kill a specific PID / own worker" "$C"
   done
 done
+# An agent is named by a whole word or path part, as safe-ai-skill's kill guard reads it:
+# a pattern is lowercased, its regex escapes are read (\b \s \< split words, \a is a),
+# and its words are read again without each ?- or *-quantified character. A word that
+# only contains an agent's name is not one, so `pkill -f` on a project path does run.
+echo "[kill: an agent as a whole word or path part denied; a name that only contains one allowed]"
+for TIER in off relaxed high; do
+  set_tier "$TIER"
+  while IFS= read -r C; do
+    expect "$TIER" DENY "pkill/killall naming an agent" "$C"
+  done <<'EOF'
+pkill claude
+pkill -9 -f 'node .*claude'
+pkill -ifx codex
+pkill -- -claude
+killall Claude
+killall -9 opencode
+killall -s KILL codex
+killall -c claude
+pkill -u me -f orca
+pkill -f ~/.local/bin/claude
+pkill -f /Users/me/.local/share/claude/versions/2.1.300
+pkill -f /opt/homebrew/Caskroom/claude-code/2.1.330/claude
+pkill -f @anthropic-ai/claude-code/cli.js
+pkill -f anthropic.claude-code-2.1.300-darwin-arm64
+pkill -f claude-agent-sdk/cli.js
+pkill -f codex-aarch64-apple-darwin
+pkill -f @openai/codex-sdk
+pkill -f opencode-ai
+pkill -f opencode-linux-x64-baseline
+pkill -f /Users/me/dev/myclaudeproj/orca
+pkill -f '\bclaude\b'
+pkill -f '\<codex\>'
+pkill -f 'node\sclaude'
+pkill -f 'cl\aude'
+pkill -f 'claude|codex'
+pkill -f 'claudes?'
+pkill -f 'clau.*de'
+pkill -f '^opencode$'
+pkill -f 'Claude Helper'
+EOF
+  while IFS= read -r C; do
+    expect "$TIER" PASS "a name or path that only contains an agent's" "$C"
+  done <<'EOF'
+pkill -f /Users/me/dev/myclaudeproj/.anchor/test-ledger
+pkill -9 -f 'solana-test-validator --ledger /Users/me/dev/myclaudeproj/.anchor/test-ledger'
+pkill -f orca-whirlpools-keeper
+killall orca-whirlpools-keeper
+pkill -f orca-so/whirlpools
+pkill -f orca_keeper
+pkill -f 'orca\-keeper'
+killall OrcaSlicer
+pkill -f claude-code-router
+pkill -f claude-sessions-backup
+pkill -f /tmp/build-claude-2/server.js
+EOF
+  expect "$TIER" DENY "killall -c with the agent's name attached" 'killall -cclaude'
+done
+# In a UTF-8 locale macOS awk exits on a byte that is not a whole character, and an exit
+# in this pass reads as no verdict, so the pass runs under LC_ALL=C. Elsewhere the
+# locale may not exist, and the verdicts are the same.
+echo "[rm/kill pass: a byte that is not a whole character ends no verdict early]"
+for TIER in off relaxed high; do
+  set_tier "$TIER"
+  LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 expect "$TIER" PASS "a pkill of a non-ASCII name that is no agent" 'pkill -f café'
+  LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 expect "$TIER" DENY "a non-ASCII pkill name, then rm -rf \$HOME" 'pkill -f café; rm -rf "$HOME"'
+  LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 expect "$TIER" DENY "a non-ASCII killall name, then a peer agent" 'killall Café; killall -9 claude'
+  LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 expect "$TIER" DENY "a \$'\\x' escape of a partial character, then rm -rf ~" "echo \$'\\xé'; rm -rf ~"
+done
 
 # Heredoc bodies and code strings are read the way every other pass reads them: a
 # document that names a catastrophic rm or kill is data, while a body a shell runs and
