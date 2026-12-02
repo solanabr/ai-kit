@@ -607,7 +607,8 @@ function kit_inline_code(T, n,   ci, w, i, c, need, np, p, s, j, r) {
     if (is_shell(w)) {
       c = 0
       for (i = ci + 1; i <= n; i++) {
-        if (T[i] == "-o" || T[i] == "+o") { i++; continue }
+        # `bash -euo pipefail -c CODE`: the o in a run of options takes the next word too.
+        if (T[i] ~ /^[-+][A-Za-z]*o$/) { if (T[i] ~ /c/) c = 1; i++; continue }
         if (T[i] ~ /^-[A-Za-z]*c[A-Za-z]*$/) { c = 1; continue }
         if (T[i] ~ /^[-+]/) continue
         return c ? i : 0
@@ -963,7 +964,7 @@ function hd_inline_flag(w, t) {
 # hd_optarg — option t of w, a shell when sh is set, takes the next word as its
 # value, which is then no script file: `node -r dotenv/config -`, `bash -o pipefail`.
 function hd_optarg(w, sh, t) {
-  if (sh) return (t == "-o" || t == "+o" || t == "-O" || t == "+O" || t == "--rcfile" || t == "--init-file")
+  if (sh) return (t ~ /^[-+][A-Za-z]*[oO]$/ || t == "--rcfile" || t == "--init-file")
   if (w == "node" || w == "nodejs") return (t == "-r" || t == "--require" || t == "--import" || t == "--loader" \
                         || t == "--experimental-loader" || t == "-C" || t == "--conditions")
   if (w == "ruby") return (t == "-I" || t == "-r" || t == "-C")

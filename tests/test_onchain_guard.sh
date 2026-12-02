@@ -146,25 +146,36 @@ assert_contains "$OUT307" "CONFIRM_MAINNET=1" "the headless denial names the esc
 assert_eq no "$(grep -q k123 <<<"$OUT307" && echo yes || echo no)" "the API key in the URL never reaches the message"
 
 # Controls: the fix planted back out, and the verdict has to move.
-# omutant <name> <find> <replace> -> a hooks dir whose onchain-guard.sh carries it.
+# omutant <name> <find> <replace> [<find> <replace>...] -> a hooks dir with each find, which
+# must stand once in onchain-guard.sh and onchain-cluster.awk together, replaced.
 omutant() {
   local dir; dir="$(mktemp -d "${TMPDIR:-/tmp}/onchain-mut-$1.XXXXXX")" || return 1
   cp -R "$REPO_ROOT/.claude/hooks/." "$dir/"
-  python3 - "$dir/onchain-guard.sh" "$2" "$3" <<'PY' || return 1
+  shift
+  python3 - "$dir" "$@" <<'PY' || return 1
 import sys
-path, find, repl = sys.argv[1:4]
-s = open(path, encoding="utf-8").read()
-if s.count(find) != 1:
-    sys.exit("mutation target %r matched %d times, wanted 1" % (find, s.count(find)))
-open(path, "w", encoding="utf-8").write(s.replace(find, repl))
+root, pairs = sys.argv[1], sys.argv[2:]
+files = {f: open("%s/%s" % (root, f), encoding="utf-8").read() for f in ("onchain-guard.sh", "onchain-cluster.awk")}
+for find, repl in zip(pairs[::2], pairs[1::2]):
+    hits = sum(t.count(find) for t in files.values())
+    if hits != 1:
+        sys.exit("mutation target %r matched %d times, wanted 1" % (find, hits))
+    files = {f: t.replace(find, repl) for f, t in files.items()}
+for f, t in files.items():
+    open("%s/%s" % (root, f), "w", encoding="utf-8").write(t)
 PY
   printf '%s' "$dir"
 }
-M="$(omutant glob 'case $CL in d | devnet) return 0 ;; esac' 'case $CL in d | *devnet*) return 0 ;; esac')"
-assert_eq silent "$(hverdict "$M/onchain-guard.sh" high "solana program deploy --url https://solana-rpc.publicnode.com/?devnet p.so")" \
-  "planted failure caught — the *devnet* glob back: a mainnet RPC carrying ?devnet goes quiet headless again"
+# The guard reads a command twice, as words and as matched text, and what either finds
+# counts. A control for the text reading has to blind the word reading.
+NOWORDS_F='LC_ALL=C awk -f "$HOOK_DIR/lib-tokenize.awk" -f "$HOOK_DIR/onchain-cluster.awk" 2>/dev/null) || FACTS='
+NOWORDS_R='LC_ALL=C echo ok) || FACTS='
+M="$(omutant glob 'if (among(h, DEVNET_HOSTS))' 'if (index(h, "devnet"))')"
+assert_eq silent "$(hverdict "$M/onchain-guard.sh" high "solana program deploy --url https://devnet.attacker.example p.so")" \
+  "planted failure caught — a host that only contains the word devnet: it goes quiet headless again"
 rm -rf "$M"
-M="$(omutant headless 'LEVEL=3 MSG="On-chain write to the RPC host' 'LEVEL=2 MSG="On-chain write to the RPC host')"
+M="$(omutant headless 'if (among(h, TESTNET_HOSTS)) { NAME = "testnet"; return 2 }
+  return 3' 'return 2')"
 assert_eq silent "$(hverdict "$M/onchain-guard.sh" high "anchor deploy --provider.cluster https://rpc.mycorp.io")" \
   "planted failure caught — an unidentified host only asks: it goes quiet headless again"
 rm -rf "$M"
@@ -202,11 +213,11 @@ want relaxed ask "a devnet write beside a Relaxed-silent local one still asks" \
 assert_eq silent "$(hverdict "$GUARD" relaxed "solana program deploy -ud a.so; solana program deploy -ut b.so")" \
   "[relaxed] headless: two known non-mainnet writes stay quiet"
 # Controls.
-M="$(omutant nosplit 'gsub(/[;&|]/, "&\n")' 'x = 1')"
+M="$(omutant nosplit 'gsub(/[;&|]/, "&\n")' 'x = 1' "$NOWORDS_F" "$NOWORDS_R")"
 assert_eq silent "$(hverdict "$M/onchain-guard.sh" relaxed "solana program deploy -ud a.so; solana program deploy -um b.so")" \
   "planted failure caught — statements left joined: the write after the ; is never matched"
 rm -rf "$M"
-M="$(omutant firstonly '[ -n "$s" ] || continue' '[ "$WORST" = 0 ] || break')"
+M="$(omutant firstonly '[ -n "$s" ] || continue' '[ -z "$CANDS" ] || break' "$NOWORDS_F" "$NOWORDS_R")"
 assert_eq silent "$(hverdict "$M/onchain-guard.sh" relaxed "solana program deploy -ud a.so && solana program deploy -um b.so")" \
   "planted failure caught — only the first write judged: the mainnet one beside it goes quiet"
 rm -rf "$M"
@@ -263,7 +274,7 @@ for C in "${REDIR_IRREV[@]}"; do
     assert_eq deny "$(dverdict "$GUARD" "$T" 0 "$C")" "[$T] the irreversible flag after a redirection still denies :: $C"
   done
 done
-M="$(omutant redir 'gsub(/[0-9]*[<>]&[0-9]*-?/, " ")' 'x = 1')"
+M="$(omutant redir 'gsub(/[0-9]*[<>]&[0-9]*-?/, " ")' 'x = 1' "$NOWORDS_F" "$NOWORDS_R")"
 assert_eq silent "$(dverdict "$M/onchain-guard.sh" relaxed 1 "solana program deploy a.so 2>&1 -um")" \
   "planted failure caught — redirections read as separators again: the mainnet flag is lost"
 rm -rf "$M"
@@ -272,9 +283,9 @@ rm -rf "$M"
 # text is part of the words around it. Each verdict below is main's, measured side by
 # side against main's hook (relaxed / relaxed headless / high / high headless), except
 # the one marked: there the repeated-flag rule above reads a second cluster flag main
-# ignored, which is stricter. A backtick substitution is no statement start —
-# `` echo `solana program deploy b.so -um` `` meets no gate — which predates this
-# change and is a follow-up, not something this file claims to cover.
+# ignored, which is stricter. In the matched text a backtick substitution is no statement
+# start; the word reading takes it out of the words around it and reads it as the command
+# it is, so `` echo `solana program deploy b.so -um` `` meets the gate.
 # bt <want r/rh/h/hh> <command>
 bt() {
   local got
@@ -295,8 +306,9 @@ bt ask/silent/ask/silent 'solana program deploy -ud p.so --program-id `solana ad
 # Stricter than main (main: ask/silent/ask/silent): every cluster flag counts, and the
 # second one here, printed by the substitution, is mainnet.
 bt ask/deny/deny/deny 'solana program deploy -ud p.so `echo --url mainnet-beta`'
-# Main's gap, kept: a substitution starts no statement.
-bt silent/silent/silent/silent 'echo `solana program deploy b.so -um`'
+# A substitution is a command of its own, in either spelling.
+bt ask/deny/deny/deny 'echo `solana program deploy b.so -um`'
+bt ask/deny/deny/deny 'echo $(solana program deploy b.so -um)'
 # A backtick inside quoted prose stays prose, however the quotes are spelled around it.
 bt silent/silent/silent/silent $'git commit -m \'fix: gate authority changes\n\nsee `spl-token authorize MINT mint --disable` in docs\''
 bt silent/silent/silent/silent $'gh pr create --title t --body \'Summary\nrun `solana program deploy p.so -um` after merge\''
@@ -320,11 +332,239 @@ assert_eq deny "$(dverdict "$GUARD" relaxed 1 "solana program deploy --url devne
   "[relaxed] headless: an unidentified repeat beside devnet is denied"
 assert_eq silent "$(dverdict "$GUARD" relaxed 1 "solana program deploy -ud --url https://api.devnet.solana.com p.so")" \
   "[relaxed] headless: two devnet spellings stay quiet"
-M="$(omutant firstflag 'CANDS=${FLAGS#"$KIT_LF"} SRC='"'"'command flag'"'"'' 'CANDS=$(printf "%s\n" "$FLAGS" | sed -n 2p) SRC='"'"'command flag'"'"'')"
+M="$(omutant firstflag '*) named=1; add "command flag|$f" ;;' '*) [ -n "$named" ] || add "command flag|$f"; named=1 ;;' "$NOWORDS_F" "$NOWORDS_R")"
 assert_eq ask "$(dverdict "$M/onchain-guard.sh" high 0 "anchor deploy --provider.cluster devnet --provider.cluster mainnet")" \
   "planted failure caught — only the first cluster flag read: the mainnet repeat is judged devnet"
 rm -rf "$M"
 rm -rf "$DEVP"
+
+# ── the cluster a write really reaches ──────────────────────────────────────
+# What the CLIs do, measured on solana-cli 3.1.10 and anchor-cli 1.1.2: `-vum` is -v -u m;
+# a -C file that is missing or does not load whole means mainnet-beta, with no word said;
+# HOME moves the CLI config; `anchor deploy` reads the nearest Anchor.toml at or above its
+# directory and not ANCHOR_PROVIDER_URL, and the CLI config where there is no Anchor.toml.
+# Each case below was read as the project's devnet default, so it asked about devnet, or
+# ran headless, while it wrote to mainnet.
+echo "[the cluster a write really reaches: words, defaults and what the command moves]"
+RC="$(mktemp -d "${TMPDIR:-/tmp}/onchain-real.XXXXXX")"
+mkdir -p "$RC/bin" "$RC/home/.config/solana/cli" "$RC/proj/programs/p" "$RC/main app" "$RC/none/sub" "$RC/inline" "$RC/decoy" "$RC/cfg"
+printf '[provider]\ncluster = "devnet"\nwallet = "id.json"\n\n[scripts]\ndeploy-main = "anchor deploy --provider.cluster=mainnet"\n' > "$RC/proj/Anchor.toml"
+printf '[provider]\ncluster = "mainnet"\n' > "$RC/main app/Anchor.toml"
+mkdir "$RC/proj/.git"
+printf 'provider = { cluster = "mainnet", wallet = "id.json" }\n' > "$RC/inline/Anchor.toml"
+printf '[scripts]\ncluster = "devnet"\n\n[provider]\ncluster = "mainnet" # cluster = "devnet"\n' > "$RC/decoy/Anchor.toml"
+printf 'json_rpc_url: https://api.devnet.solana.com\nwebsocket_url: ""\nkeypair_path: /x\n' > "$RC/cfg/dev.yml"
+printf 'json_rpc_url: https://api.mainnet-beta.solana.com\nwebsocket_url: ""\nkeypair_path: /x\n' > "$RC/cfg/main.yml"
+printf 'json_rpc_url: https://api.devnet.solana.com\n' > "$RC/cfg/partial.yml"
+# A stand-in for the CLI with its own rule for a config file: the three required keys, or
+# mainnet-beta. $FAKE_DEFAULT is the machine's default cluster.
+cat > "$RC/bin/solana" <<'EOF'
+#!/bin/sh
+f=; prev=
+for a in "$@"; do [ "$prev" = -C ] && f=$a; prev=$a; done
+u=${FAKE_DEFAULT:-https://api.devnet.solana.com}
+if [ -n "$f" ]; then
+  u=https://api.mainnet-beta.solana.com
+  if grep -q '^websocket_url:' "$f" 2>/dev/null && grep -q '^keypair_path:' "$f"; then
+    u=$(sed -n 's/^json_rpc_url: *//p' "$f")
+  fi
+fi
+echo "RPC URL: $u "
+EOF
+chmod +x "$RC/bin/solana"
+# rv <tier> <headless 0|1> <dir> <command> [VAR=value...] -> deny | ask | silent
+rv() {
+  local t=$1 hl=$2 d=$3 c=$4 pay out; shift 4
+  pay="$(python3 -c 'import json,sys;print(json.dumps({"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":sys.argv[2],"tool_input":{"command":sys.argv[1]}}))' "$c" "$d")"
+  out="$(cd "$d" && printf '%s' "$pay" | env -u ANCHOR_PROVIDER_URL PATH="$RC/bin:$PATH" HOME="$RC/home" CLAUDE_PROJECT_DIR="$RC/proj" \
+    KIT_FIREWALL_TIER="$t" KIT_FIREWALL_HEADLESS="$hl" "$@" sh "$GUARD" 2>/dev/null)"
+  case "$out" in *'"deny"'*) echo deny ;; *'"ask"'*) echo ask ;; *) echo silent ;; esac
+}
+P="$RC/proj"
+# The premise: these really are devnet, so they stay quiet headless.
+for C in "solana program deploy a.so" "anchor deploy" "solana transfer X 1 --with-memo 'rent & food'" \
+         "solana program deploy -ud 'my app.so'" "solana -vud transfer X 1" "solana transfer X 1 -C $RC/cfg/dev.yml" \
+         "cd programs/p && anchor deploy" "cd $RC/proj && anchor deploy" "(cd programs && anchor deploy) 2>&1 | tail -5" \
+         "cat Anchor.toml && anchor deploy" "grep cluster Anchor.toml; anchor deploy" "git add Anchor.toml && git commit -m 'Anchor.toml: devnet' && anchor deploy" \
+         "solana config set --url devnet && solana program deploy a.so" "ANCHOR_PROVIDER_URL=https://api.devnet.solana.com anchor deploy" \
+         "ANCHOR_WALLET=~/.config/solana/id.json anchor deploy" "solana program deploy a.so --program-id \$PID" "solana balance -um; anchor deploy" \
+         "solana transfer \"\$TO\" 1 --allow-unfunded-recipient" "solana transfer --help -um; solana transfer X 1" "anchor deploy -ud" \
+         "solana program deploy a.so --url \"https://devnet.helius-rpc.com/?api-key=\$HELIUS_API_KEY\"" \
+         "solana program deploy a.so -u https://devnet.helius-rpc.com/?api-key=\${HELIUS_API_KEY}" \
+         "cd \"\$(git rev-parse --show-toplevel)\" && anchor deploy" "cd \$CLAUDE_PROJECT_DIR && anchor deploy" "cd \"\$PWD/programs\" && anchor deploy" \
+         "D=$RC/proj/programs; cd \"\$D/p\" && anchor deploy" "cd programs; ls; cd -; anchor deploy" \
+         "cp config.example.yml config.yml && solana program deploy a.so" "solana program deploy target/deploy/anchor_demo.so" \
+         "CLUSTER=devnet; anchor deploy --provider.cluster \$CLUSTER" "RPC=https://api.devnet.solana.com; solana program deploy a.so --url \"\$RPC\"" \
+         "ROOT=\$(git rev-parse --show-toplevel); cd \"\$ROOT\" && anchor deploy" "ROOT=\$PWD; cd programs/p; cd \"\$ROOT\" && anchor deploy" \
+         "cd \"\$(pwd)/programs/p\" && anchor deploy" "cp Anchor.toml Anchor.toml.bak && anchor deploy" "export ANCHOR_PROVIDER_URL=\$RPC; anchor deploy" \
+         "sed -i '' 's/cluster = \"localnet\"/cluster = \"devnet\"/' Anchor.toml && anchor deploy" \
+         "solana transfer \"\$(solana address -k r.json)\" 1 --url devnet" "solana transfer X 1 -C $RC/cfg/dev.yml; echo done" \
+         "# deploy to devnet, don't touch mainnet"$'\n'"anchor deploy"; do
+  assert_eq silent "$(rv relaxed 1 "$P" "$C")" "headless, devnet default: quiet :: $C"
+done
+assert_eq silent "$(rv relaxed 1 "$P/programs/p" "anchor deploy")" "headless: from a program's directory, the workspace's Anchor.toml above it"
+for C in "solana config set --url devnet && solana program deploy a.so" "solana transfer \$(solana address -k r.json) 1 --url localhost" \
+         "solana program deploy a.so --program-id \"\$(solana-keygen pubkey k.json)\" --url devnet" "anchor deploy"; do
+  assert_eq silent "$(rv relaxed 1 "$P" "$C" FAKE_DEFAULT=https://api.mainnet-beta.solana.com)" "headless, mainnet default: a devnet or local write is quiet :: $C"
+done
+# Mainnet, whatever the project's default says.
+REAL_MAIN=(
+  "solana transfer X 1 --with-memo 'rent & food' -um"
+  "solana transfer X 1 --with-memo \"a; b\" --url mainnet-beta"
+  "solana -vum transfer X 1"
+  "solana program deploy a.so -vu m"
+  "solana transfer X 1 -C $RC/cfg/missing.yml"
+  "solana transfer X 1 -C $RC/cfg/partial.yml"
+  "solana transfer X 1 -C $RC/cfg/main.yml"
+  "cd $RC/cfg && solana program deploy a.so --config main.yml"
+  "cd '$RC/main app' && anchor deploy"
+  "cd $RC/main\\ app && anchor deploy"
+  "cd .. && cd 'main app' && anchor deploy"
+  "cd $RC/inline && anchor deploy"
+  "cd $RC/decoy && anchor deploy"
+  "solana config set --url mainnet-beta && solana program deploy a.so"
+  "solana config set -um; solana transfer X 1"
+  "solana -um config set && solana transfer X 1"
+  "CLUSTER='--url mainnet-beta'; solana transfer X 1 \$CLUSTER"
+  "ARGS=(-um --commitment finalized); solana transfer X 1 \"\${ARGS[@]}\""
+  "export ANCHOR_PROVIDER_URL=https://api.mainnet-beta.solana.com; anchor deploy"
+  "# Let's deploy"$'\n'"cd '$RC/main app' && anchor deploy"
+  "# don't use the default"$'\n'"solana config set -um"$'\n'"solana transfer X 1"
+  "solana transfer \"\$(cat r.txt | head -1)\" 1 --url mainnet-beta"
+  "spl-token transfer M \$((10 * 1000000)) X --url mainnet-beta"
+  "ANCHOR_WALLET=\"\$(pwd)/id.json\" anchor deploy --provider.cluster mainnet"
+  "RUSTFLAGS='-A warnings' anchor deploy --provider.cluster mainnet"
+  "env \$(cat .env | xargs) solana transfer X 1 -um"
+  "bash -euo pipefail -c 'solana transfer X 1 -um'"
+  "bash -euo pipefail <<'EOF'"$'\n'"solana transfer X 1 -um"$'\n'"EOF"
+  "gtimeout 600 solana program deploy a.so --url mainnet-beta"
+  "varlock run -- anchor deploy --provider.cluster mainnet"
+  "retry() { \"\$@\" || \"\$@\"; }; retry solana program deploy a.so -um"
+  "S=/opt/solana/bin/solana; \$S transfer X 1 -um"
+  "SOLANA=\$(command -v solana); \"\$SOLANA\" transfer X 1 -um"
+  "trap 'solana transfer X 1 -um' EXIT"
+  "OUT=\$(cd '$RC/main app' && anchor deploy); echo \"\$OUT\""
+  "solana pay X 1 -um"
+  "anchor legacy-idl set-authority -p PID -n NEW --provider.cluster mainnet"
+  "anchor config set -um && anchor deploy"
+  "solana transfer X 1 -C \"~/dev.yml\""
+  "solana transfer X 1 --config=~/dev.yml"
+  "cd programs && solana transfer X 1 -C dev.yml"
+  "ARGS=(a.so --url mainnet-beta); solana program deploy \"\${ARGS[@]}\""
+  "python3 - <<'PY'"$'\n'"import subprocess"$'\n'"subprocess.run([\"anchor\",\"deploy\"], cwd=\"$RC/inline\")"$'\n'"PY"
+)
+for C in "${REAL_MAIN[@]}"; do
+  assert_eq deny "$(rv relaxed 1 "$P" "$C")" "[relaxed] headless: mainnet, denied :: $C"
+  assert_eq ask  "$(rv relaxed 0 "$P" "$C")" "[relaxed] interactive: mainnet, asks :: $C"
+  assert_eq deny "$(rv high 0 "$P" "$C")" "[high] mainnet, denied :: $C"
+done
+# The machine's default is mainnet, and the text only looks as if it names devnet.
+for C in "solana transfer X 1 --with-memo 'paid -ud'" "solana transfer X 1 --with-memo \"paid --url devnet\"" \
+         "solana program deploy a.so # --url devnet" "(solana config set --url devnet); cd $RC/none/sub; anchor program deploy a.so" \
+         "solana transfer X 1 --with-memo paid\\ -ud"; do
+  assert_eq deny "$(rv relaxed 1 "$P" "$C" FAKE_DEFAULT=https://api.mainnet-beta.solana.com)" "headless, mainnet default: a flag inside a memo is not a flag :: $C"
+done
+# `anchor deploy` does not read ANCHOR_PROVIDER_URL, so it cannot make a mainnet
+# Anchor.toml devnet, in the statement or in the environment.
+for C in "ANCHOR_PROVIDER_URL=https://api.devnet.solana.com anchor deploy" "anchor deploy -- --url devnet"; do
+  assert_eq deny "$(rv relaxed 1 "$RC/main app" "$C")" "headless, mainnet Anchor.toml: denied :: $C"
+done
+assert_eq deny "$(rv relaxed 1 "$RC/main app" "anchor deploy" ANCHOR_PROVIDER_URL=https://api.devnet.solana.com)" \
+  "headless, mainnet Anchor.toml: ANCHOR_PROVIDER_URL in the environment changes nothing"
+assert_eq deny "$(rv relaxed 1 "$P" "anchor deploy" ANCHOR_PROVIDER_URL=https://api.mainnet-beta.solana.com)" \
+  "headless, devnet Anchor.toml: a mainnet ANCHOR_PROVIDER_URL still counts"
+# No Anchor.toml at or above: anchor takes the CLI config, not the project directory's file.
+assert_eq deny "$(rv relaxed 1 "$RC/none/sub" "anchor program deploy a.so" FAKE_DEFAULT=https://api.mainnet-beta.solana.com)" \
+  "headless, no Anchor.toml at or above: the CLI config decides"
+assert_eq silent "$(rv relaxed 1 "$RC/none/sub" "anchor program deploy a.so")" "...and a devnet one stays quiet"
+# A cluster this hook cannot tell is one it does not know: ask, denied headless.
+DOUBT=(
+  "HOME=/tmp/other solana transfer X 1"
+  "export HOME=/tmp/other; solana transfer X 1"
+  "env HOME=/tmp/other solana program deploy a.so"
+  "cd \"\$APP\" && anchor deploy"
+  "D=one; D=two; cd \$D && anchor deploy"
+  "cd \"\$(cat where)\" && anchor deploy"
+  "cd \"\$(git rev-parse --show-toplevel)/../other\" && anchor deploy"
+  "cd - && anchor deploy"
+  "mkdir fresh && cd fresh && anchor deploy"
+  "env -C ../other anchor deploy"
+  "sed -i '' 's/devnet/mainnet/' Anchor.toml && anchor deploy"
+  "perl -pi -e 's/devnet/mainnet/' ./Anchor.toml && anchor deploy"
+  "cp ../other/Anchor.toml Anchor.toml && anchor deploy"
+  "F=Anchor.toml; sed -i '' 's/devnet/mainnet/' \$F && anchor deploy"
+  "sed -i '' 's/devnet/m/' Anchor.toml && anchor deploy"
+  "python3 - <<'PY'"$'\n'"p='Anchor.toml'; s=open(p).read()"$'\n'"open(p,'w').write(s.replace('devnet','mainnet'))"$'\n'"PY"$'\n'"anchor deploy"
+  "rm -rf ~/.config/solana && solana transfer X 1"
+  "f() { solana transfer X 1 \"\$@\"; }; f -um"
+  "solana transfer X 1 -C /dev/null"
+  "printf '[provider]\\n' > Anchor.toml; anchor deploy"
+  "git checkout release -- Anchor.toml && anchor deploy"
+  "cp other.yml ~/.config/solana/cli/config.yml && solana transfer X 1"
+  "cd ~/.config/solana/cli && cp other.yml config.yml; solana transfer X 1"
+  "solana transfer X 1 --url \"https://api.devnet.solana.com\$@\""
+  "solana transfer X 1 --url 'https://evil.example\\@api.devnet.solana.com'"
+  "solana transfer X 1 --url 'https://evil.example#@api.devnet.solana.com'"
+  "solana config set --url \$RPC && solana transfer X 1"
+)
+for C in "${DOUBT[@]}"; do
+  assert_eq deny "$(rv relaxed 1 "$P" "$C")" "[relaxed] headless: a cluster the hook cannot tell is denied :: $C"
+  assert_eq ask  "$(rv relaxed 0 "$P" "$C")" "[relaxed] interactive: it asks :: $C"
+  assert_eq ask  "$(rv high 0 "$P" "$C")" "[high] interactive: it asks, as an unknown cluster does :: $C"
+done
+# What is hard to undo is refused in every form the words show, at Off too.
+for C in "RUSTFLAGS='-A warnings' anchor deploy --final --provider.cluster devnet" "bash -euo pipefail -c 'solana program deploy a.so --final -ud'" \
+         "solana program-v4 -ud finalize PID" "varlock run -- solana program deploy a.so --final -ud" "anchor legacy-idl erase-authority -p PID --provider.cluster devnet"; do
+  for T in off relaxed high; do assert_eq deny "$(rv "$T" 0 "$P" "$C")" "[$T] irreversible, denied :: $C"; done
+done
+# Words that only name a write are not one.
+for C in "git commit -m 'solana transfer X 1 -um'" "echo solana transfer X 1 -um" "rg -- 'anchor deploy' docs" "man solana transfer" \
+         "gh pr create --title t --body 'run solana transfer X 1 -um'" "grep -rn anchor deploy ." "brew install solana && echo anchor deploy"; do
+  for T in relaxed high; do assert_eq silent "$(rv "$T" 0 "$P" "$C")" "[$T] a mention, not a write :: $C"; done
+done
+# The URL's user, password, path and query never reach the message, whatever spells it.
+for U in "https://user:s3cret@rpc.example/" "https://rpc.example/s3cret" "https://rpc.example/?api-key=s3cret" "https://s3cret@rpc.example:8899/x"; do
+  LEAK="$(cd "$P" && python3 -c 'import json,sys;print(json.dumps({"tool_name":"Bash","cwd":sys.argv[2],"tool_input":{"command":sys.argv[1]}}))' "solana program deploy a.so --url '$U'" "$P" \
+    | env PATH="$RC/bin:$PATH" HOME="$RC/home" KIT_FIREWALL_TIER=relaxed KIT_FIREWALL_HEADLESS=0 sh "$GUARD" 2>&1 || true)"
+  assert_contains "$LEAK" "rpc.example" "the prompt names the host of $U"
+  assert_eq no "$(grep -q s3cret <<<"$LEAK" && echo yes || echo no)" "...and nothing else of it"
+done
+# A long command is read well inside the hook's 10 s timeout, which does not block when it
+# passes. In CPU seconds, so a busy machine does not decide: it takes about half of one.
+assert_eq yes "$(cd "$P" && PATH="$RC/bin:$PATH" HOME="$RC/home" KIT_FIREWALL_TIER=relaxed KIT_FIREWALL_HEADLESS=1 python3 - "$GUARD" "$P" <<'PY'
+import json, resource, subprocess, sys
+cmd = "\n".join("solana transfer 4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T 0.1 && cd programs && cd .." for _ in range(250))
+subprocess.run(["sh", sys.argv[1]], input=json.dumps({"tool_name": "Bash", "cwd": sys.argv[2], "tool_input": {"command": cmd}}), text=True, capture_output=True)
+u = resource.getrusage(resource.RUSAGE_CHILDREN)
+print("yes" if u.ru_utime + u.ru_stime < 4 else "no: %.1f s" % (u.ru_utime + u.ru_stime))
+PY
+)" "250 writes, with a cd between them, cost the hook less than 4 CPU-seconds"
+# The flag is the way out of every doubt about a default.
+for C in "cd \"\$APP\" && anchor deploy --provider.cluster devnet" "HOME=/tmp/other solana transfer X 1 -ud" \
+         "sed -i '' 's/a/b/' Anchor.toml && anchor deploy --provider.cluster devnet"; do
+  assert_eq silent "$(rv relaxed 1 "$P" "$C")" "headless: a named devnet stays quiet :: $C"
+done
+# Without the solana CLI the config file is read here, and one it would not load is unknown.
+NOCLI="$RC/nocli"; mkdir -p "$NOCLI"
+for b in sh awk sed cat tr head grep dirname env; do ln -s "$(command -v "$b")" "$NOCLI/$b"; done
+for t in "dev.yml silent" "partial.yml deny" "main.yml deny" "missing.yml deny"; do
+  assert_eq "${t#* }" "$(rv relaxed 1 "$P" "solana transfer X 1 -C $RC/cfg/${t% *}" PATH="$NOCLI")" \
+    "headless, no solana CLI on PATH: -C ${t% *} -> ${t#* }"
+done
+# The message says what the hook could not tell, and what to write instead.
+DOUBT_MSG="$(cd "$P" && python3 -c 'import json,sys;print(json.dumps({"tool_name":"Bash","cwd":sys.argv[2],"tool_input":{"command":sys.argv[1]}}))' 'cd "$APP" && anchor deploy' "$P" \
+  | env PATH="$RC/bin:$PATH" HOME="$RC/home" KIT_FIREWALL_TIER=relaxed KIT_FIREWALL_HEADLESS=0 sh "$GUARD" 2>&1 || true)"
+assert_contains "$DOUBT_MSG" "or --provider.cluster" "the prompt names the flag that settles it"
+# Controls: each reading alone misses what the other catches, and a word reading that died
+# part way is not "no flags found".
+M="$(omutant nowords "$NOWORDS_F" "$NOWORDS_R")"
+assert_eq silent "$(G2="$GUARD"; GUARD="$M/onchain-guard.sh"; rv relaxed 1 "$P" "solana transfer X 1 --with-memo 'rent & food' -um"; GUARD="$G2")" \
+  "planted failure caught — the text reading alone: the flag behind a quoted & is lost"
+rm -rf "$M"
+M="$(mktemp -d "${TMPDIR:-/tmp}/onchain-mut-dead.XXXXXX")"; cp -R "$REPO_ROOT/.claude/hooks/." "$M/"; printf '\nfunction {\n' >> "$M/onchain-cluster.awk"
+assert_eq deny "$(G2="$GUARD"; GUARD="$M/onchain-guard.sh"; rv relaxed 1 "$P" "solana program deploy a.so"; GUARD="$G2")" \
+  "a word reading that does not run leaves the cluster unknown: denied headless"
+rm -rf "$M" "$RC"
 
 # ── the headless signal: what a hook actually gets ─────────────────────────
 # Claude Code starts each hook as its own session leader with no controlling

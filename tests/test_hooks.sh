@@ -148,7 +148,7 @@ assert_contains "$PM_CONTROL" "planted-guard.sh: make" "the delegation check rep
 # and every guard exits open when its awk fails.
 assert_eq "1" "$(grep -c '^function hd_strip(' "$REPO_ROOT/.claude/hooks/lib-tokenize.awk")" \
   "lib-tokenize.awk carries the heredoc reader"
-for f in onchain-guard.awk egress-guard.awk kit-code-size.awk; do
+for f in onchain-guard.awk onchain-cluster.awk egress-guard.awk kit-code-size.awk; do
   assert_eq "0" "$(grep -c -E '^function (hd_strip|hd_consumer|hd_stdin_code|strip_heredocs)\(' "$REPO_ROOT/.claude/hooks/$f")" \
     "$f carries no heredoc reader of its own"
   assert_eq "1" "$(grep -c '^function hd_interp_line(' "$REPO_ROOT/.claude/hooks/$f")" \
@@ -250,16 +250,15 @@ for FILE in "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/plugin/hooks/hooks.js
   # match what they can see and stay silent otherwise, rather than asking.
 
   # Cluster resolution, both sources the gate used to get wrong. An ANCHOR_PROVIDER_URL
-  # prefix overrides Anchor.toml for anchor commands, and -C/--config overrides the
+  # prefix counts beside Anchor.toml for anchor commands, and -C/--config overrides the
   # default solana config: resolving either one wrongly either mislabels mainnet as
   # devnet (no warning on a real mainnet write) or the reverse (a warning that cries wolf).
   run "$CHAIN" "$WORK/devnet" "ANCHOR_PROVIDER_URL=https://api.mainnet-beta.solana.com anchor deploy"
   assert_contains "$OUT" "MAINNET" "an ANCHOR_PROVIDER_URL prefix beats a devnet Anchor.toml"
   assert_contains "$OUT" "ANCHOR_PROVIDER_URL" "the prompt names ANCHOR_PROVIDER_URL as the source"
   run "$CHAIN" "$WORK/mainnet" "ANCHOR_PROVIDER_URL=https://api.devnet.solana.com anchor deploy"
-  assert_eq "no" "$(grep -q MAINNET <<<"$OUT" && echo yes || echo no)" \
-    "an ANCHOR_PROVIDER_URL devnet prefix is not labelled MAINNET despite a mainnet Anchor.toml"
-  assert_contains "$OUT" '"permissionDecision":"ask"' "it still asks on devnet"
+  assert_contains "$OUT" "MAINNET (from Anchor.toml)" \
+    "an ANCHOR_PROVIDER_URL devnet prefix leaves a mainnet Anchor.toml mainnet: anchor deploy does not read it"
   run "$CHAIN" "$WORK" "solana program deploy target/deploy/x.so -C $WORK/mainnet-cli.yml"
   assert_contains "$OUT" "MAINNET" "-C <config> resolves the cluster from that config file"
   run "$CHAIN" "$WORK" "solana program deploy target/deploy/x.so --config $WORK/mainnet-cli.yml"
@@ -913,6 +912,9 @@ done
 # mutant <name> <file> <find> <replace> [<file> <find> <replace> …] -> a project dir
 # Each find string must sit on exactly one non-comment line, or the suite stops: a
 # mutation that applied nowhere would pass its control for the wrong reason.
+# onchain-guard.sh reads a command twice, and these controls are for what the normalised
+# text needs. Its word reading, onchain-cluster.awk, is blinded in every mutant, or it
+# would catch what the mutation lost; tests/test_onchain_guard.sh holds that reading.
 mutant() {
   local dir="$WORK/mut-$1"; shift
   rm -rf "$dir"; mkdir -p "$dir/.claude"; cp -R "$REPO_ROOT/.claude/hooks" "$dir/.claude/hooks"
@@ -929,6 +931,14 @@ open(path, "w", encoding="utf-8").write("\n".join(lines))
 PY
     shift 3
   done
+  python3 - "$dir/.claude/hooks/onchain-guard.sh" <<'PY' || return 1
+import sys
+s = open(sys.argv[1], encoding="utf-8").read()
+find = 'LC_ALL=C awk -f "$HOOK_DIR/lib-tokenize.awk" -f "$HOOK_DIR/onchain-cluster.awk" 2>/dev/null) || FACTS='
+if s.count(find) != 1:
+    sys.exit("the word reading is not where mutant() blinds it: %d" % s.count(find))
+open(sys.argv[1], "w", encoding="utf-8").write(s.replace(find, "LC_ALL=C echo ok) || FACTS="))
+PY
   printf '%s' "$dir"
 }
 MUT_KW="$(mutant kw lib-tokenize.awk 'return (t == "!" || t == "if"' 'return 0 && (t == "!" || t == "if"')" || MUT_KW=
@@ -1019,7 +1029,13 @@ same "$M_CHAIN" ask ask deny "solana program deploy ./t.so --url mainnet-beta" \
   "solana program deploy ./t.so $BS${NL}--url mainnet-beta" "$MUT_CONT"
 same "$M_CHAIN" deny deny deny "$DF" "solana program set-upgrade-authority PID $BS${NL}--final" "$MUT_CONT"
 same "$M_CHAIN" deny deny deny "$DF" "solana program $BS${NL}set-upgrade-authority PID --final" "$MUT_CONT"
-same "$M_CHAIN" ask ask deny "$DA" "anchor deploy $BS${NL}  --provider.cluster mainnet" "$MUT_CONT"
+# No control for this one: a continuation between whole words costs the word reading
+# (onchain-cluster.awk) nothing, so the gate holds with the joining taken out.
+for t in relaxed medium high; do
+  case $t in high) want=deny ;; *) want=ask ;; esac
+  run_bash "$M_CHAIN" "$t" "anchor deploy $BS${NL}  --provider.cluster mainnet"
+  assert_eq "$want" "$DECISION" "[$t] $want, as its bare form: anchor deploy $BS\\n  --provider.cluster mainnet"
+done
 same "$M_CHAIN" ask ask deny "$DS" "sol$BS${NL}ana program deploy --url mainnet-beta ./t.so" "$MUT_CONT"
 same "$M_CHAIN" deny deny deny "bash <<'EOF'${NL}$DF${NL}EOF" "bash $BS${NL}<<'EOF'${NL}$DF${NL}EOF" "$MUT_CONT"
 # A continuation can split the verb itself, and the cheap pre-filter on the raw JSON
