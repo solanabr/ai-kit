@@ -13,7 +13,10 @@
 #
 # stdin: raw command text.  stdout: facts in order, `kind|note|value`, then `ok`, so a
 # caller can tell "nothing found" from an awk that died part way.
-#   write|<class>|          an on-chain write; the lines after it are its clusters
+#   write|<class>|          an on-chain write; the lines after it are its clusters.  <class>
+#                           is `hard` for --final and what onchain-guard.sh lists with it,
+#                           `lost` for a burn or a close, `value` for a transfer or a nonce
+#                           account's funds or authority, and empty for the rest
 #   url|<source>|<cluster>  a cluster it names: `?url` for one it does not spell out,
 #                           `?args` when its arguments come from "$@"
 #   config||<path>          the -C/--config file it names
@@ -281,6 +284,8 @@ function stage(st, how,   n, T, Q, c, ci, i, w, k, prog, apu, own, home, dir, s,
   if (prog != "") {
     s = prog
     for (i = ci + 1; i <= n; i++) {
+      # A redirection's target is no word of the command: `… finalize PID 2> -h`.
+      if ((k = kit_redir(T, n, i)) > 0) { i += k - 1; continue }
       k = unmark(T[i])
       if (k == "--") ended = 1
       # clap prints and exits on a help or version word, so this one is a read.
@@ -292,7 +297,7 @@ function stage(st, how,   n, T, Q, c, ci, i, w, k, prog, apu, own, home, dir, s,
     if (s ~ VERBS) {
       # subprocess.run(["anchor", "deploy"], cwd="../app"), in code an interpreter runs.
       for (i = ci + 1; i <= n; i++) if (T[i] ~ /^cwd[=:]/) fact("cd", "maybe", (T[i] ~ /^cwd.$/) ? "?" : path(substr(T[i], 5), 1))
-      fact("write", (s ~ IRREV) ? "hard" : "", "")
+      fact("write", (s ~ IRREV) ? "hard" : (s ~ LOST) ? "lost" : (s ~ VALUE) ? "value" : "", "")
       if (args) fact("url", "command flag", "?args")
       cflags(T, Q, ci + 1, n, 0)
       if (prog == "anchor") {
@@ -367,7 +372,7 @@ function walk(s,   nst, ST, q, t, ng, G, g, live, join, arr, n, T, how, chain) {
 # is not local.  `*mainnet*` errs the other way, towards the strict branch.
 function level(raw,   w, h) {
   NAME = raw
-  if (raw == "" || raw ~ /^\?(home|dir|file|args|url)$/) return 3
+  if (raw == "" || raw ~ /^\?(home|dir|file|args|url)?$/) return 3
   w = cluster(raw); NAME = w
   if (w == "m" || w == "mainnet") { NAME = "mainnet"; return 4 }
   if (w == "?url") return 3
@@ -401,6 +406,7 @@ END {
 
   OPEN = "\016"; CLOSE = "\017"; AND = "\020"; OR = "\021"; ARR = "\022"
   VERBS = ENVIRON["KIT_VERBS"]; IRREV = ENVIRON["KIT_IRREV"]; CFGSET = ENVIRON["KIT_CFGSET"]
+  LOST = ENVIRON["KIT_LOST"]; VALUE = ENVIRON["KIT_VALUE"]
   INTERP = "^(python[0-9.]*|node|deno|bun|ruby|perl|php)$"
   # Commands whose words are data, so a CLI named among them does not run here.
   DATA = "^(echo|printf|cat|grep|egrep|fgrep|rg|ag|ack|sed|gsed|awk|gawk|git|gh|hub|man|tldr|which|type|whereis|brew|apt|apt-get|port|rustup|avm|pip|pip3|alias|unalias|test|\\[|\\[\\[|export|declare|typeset|local|readonly|read|find|fd|ls|rm|cp|mv|mkdir|touch|jq|yq|head|tail|less|more|open|code|vim|nvim|vi|nano|tee|diff|wc|sort|uniq|cut|tr|xxd|strings|file|stat|chmod|chown|ln|docker|podman|ssh|scp|rsync|kubectl|curl|wget|say|osascript|pbcopy|tmux|screen|history|cd|pushd|popd|set|trap|case|for|select|exit|return|source|\\.)$"

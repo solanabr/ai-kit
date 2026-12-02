@@ -12,6 +12,29 @@ GUARD="$REPO_ROOT/.claude/hooks/onchain-guard.sh"
 assert_file_exists "$GUARD" "the guard ships"
 assert_file_exists "$REPO_ROOT/.claude/hooks/onchain-guard.awk" "the decision awk ships"
 
+# A write that names no cluster goes where the solana CLI's config says, and the verdict
+# with it. That config is this stub's here, never the machine's: devnet, or $FAKE_DEFAULT.
+STUB="$(mktemp -d "${TMPDIR:-/tmp}/onchain-stub.XXXXXX")"
+trap 'rm -rf "$STUB"' EXIT
+mkdir "$STUB/bin" "$STUB/home"
+# It keeps the CLI's rule for a -C file too: the three keys it requires, or mainnet-beta.
+cat > "$STUB/bin/solana" <<'EOF'
+#!/bin/sh
+f=; prev=
+for a in "$@"; do [ "$prev" = -C ] && f=$a; prev=$a; done
+u=${FAKE_DEFAULT-https://api.devnet.solana.com}
+if [ -n "$f" ]; then
+  u=https://api.mainnet-beta.solana.com
+  if grep -q '^websocket_url:' "$f" 2>/dev/null && grep -q '^keypair_path:' "$f"; then
+    u=$(sed -n 's/^json_rpc_url: *//p' "$f")
+  fi
+fi
+echo "RPC URL: $u "
+EOF
+chmod +x "$STUB/bin/solana"
+export PATH="$STUB/bin:$PATH" HOME="$STUB/home"
+unset ANCHOR_PROVIDER_URL
+
 # verdict <tier> <command> -> deny | ask | silent
 # Headless forced off so an interactive `ask` is visible; the write gates go silent
 # headless by design, which is a different property (covered in test_hooks.sh).
@@ -79,7 +102,8 @@ echo "[the rest of the on-chain matrix is untouched]"
 want relaxed ask  "mainnet asks at Relaxed"       "solana program deploy --url https://api.mainnet-beta.solana.com p.so"
 want high    deny "mainnet denied at High"        "solana program deploy --url https://api.mainnet-beta.solana.com p.so"
 want relaxed ask  "devnet asks"                   "solana program deploy --url https://api.devnet.solana.com p.so"
-want relaxed deny "the irreversible set denies"   "solana program deploy --url http://localhost:8899 --final p.so"
+want relaxed silent "--final on a local validator is the user's own" "solana program deploy --url http://localhost:8899 --final p.so"
+want medium  deny "and Medium refuses it on every cluster" "solana program deploy --url http://localhost:8899 --final p.so"
 
 # ── #307: cluster names are exact, and an unidentified cluster is mainnet headless ──
 # The old `*devnet*`/`*testnet*` globs read any URL that merely contained the word as
@@ -189,7 +213,7 @@ echo "[each write judged by its own cluster; the most dangerous one decides]"
 MULTI_MAIN=(
   "solana program deploy -ud a.so && solana program deploy -um b.so"
   "solana program deploy -ud a.so; solana program deploy -um b.so"
-  "solana program deploy -ud a.so | solana transfer -um X 1"
+  "solana program deploy -ud a.so | spl-token transfer -um M 1 X"
   "solana program deploy -um a.so; solana program deploy -ud b.so"
   "ANCHOR_PROVIDER_URL=https://api.devnet.solana.com anchor deploy; solana program deploy --url mainnet-beta p.so"
 )
@@ -270,9 +294,10 @@ REDIR_IRREV=(
   "spl-token authorize MINT mint >&2 --disable"
 )
 for C in "${REDIR_IRREV[@]}"; do
-  for T in relaxed high; do
-    assert_eq deny "$(dverdict "$GUARD" "$T" 0 "$C")" "[$T] the irreversible flag after a redirection still denies :: $C"
-  done
+  assert_eq deny "$(dverdict "$GUARD" high 0 "$C")" "[high] the irreversible flag after a redirection still denies :: $C"
+  # Last on purpose: a repeated cluster flag is judged by its worst value.
+  assert_eq deny "$(dverdict "$GUARD" relaxed 0 "$C -um")" "[relaxed] and on mainnet :: $C -um"
+  assert_eq silent "$(dverdict "$GUARD" relaxed 0 "$C")" "[relaxed] on devnet it is the user's own :: $C"
 done
 M="$(omutant redir 'gsub(/[0-9]*[<>]&[0-9]*-?/, " ")' 'x = 1' "$NOWORDS_F" "$NOWORDS_R")"
 assert_eq silent "$(dverdict "$M/onchain-guard.sh" relaxed 1 "solana program deploy a.so 2>&1 -um")" \
@@ -292,16 +317,20 @@ bt() {
   got="$(dverdict "$GUARD" relaxed 0 "$2")/$(dverdict "$GUARD" relaxed 1 "$2")/$(dverdict "$GUARD" high 0 "$2")/$(dverdict "$GUARD" high 1 "$2")"
   assert_eq "$1" "$got" "backticks as on main :: ${2//$'\n'/\\n}"
 }
-bt deny/deny/deny/deny 'solana program deploy `echo --final` p.so'
-bt deny/deny/deny/deny 'spl-token authorize mint `echo mint` `echo --disable`'
-bt deny/deny/deny/deny 'solana program deploy -ud p.so `echo --final`'
-bt deny/deny/deny/deny 'solana program deploy -ud p.so `echo` --final'
-bt deny/deny/deny/deny 'spl-token authorize MINT mint `echo x` --disable'
+# What cannot be undone is refused on every cluster at High, and on mainnet at Relaxed,
+# where the default of this section, devnet, is the user's own.
+bt ask/silent/deny/deny 'solana program deploy `echo --final` p.so'
+bt deny/deny/deny/deny 'solana program deploy `echo --final` p.so -um'
+bt ask/silent/deny/deny 'spl-token authorize mint `echo mint` `echo --disable`'
+bt deny/deny/deny/deny 'spl-token authorize mint `echo mint` `echo --disable` -um'
+bt silent/silent/deny/deny 'solana program deploy -ud p.so `echo` --final'
+bt silent/silent/deny/deny 'spl-token authorize MINT mint `echo x` --disable'
+bt deny/deny/deny/deny 'spl-token authorize MINT mint `echo x` --disable -um'
 bt ask/deny/deny/deny 'solana program deploy `echo -um` p.so'
 bt ask/deny/deny/deny 'anchor deploy `echo --provider.cluster mainnet`'
 bt ask/deny/deny/deny 'solana program deploy p.so --program-id `solana address -k k.json` -um'
-bt ask/deny/deny/deny 'solana transfer --with-memo "release `date +%F`" RCPT 1 -um'
-bt ask/deny/deny/deny "solana transfer --with-memo 'release \`date +%F\`' RCPT 1 -um"
+bt deny/deny/deny/deny 'solana transfer --with-memo "release `date +%F`" RCPT 1 -um'
+bt deny/deny/deny/deny "solana transfer --with-memo 'release \`date +%F\`' RCPT 1 -um"
 bt ask/silent/ask/silent 'solana program deploy -ud p.so --program-id `solana address -k k.json`'
 # Stricter than main (main: ask/silent/ask/silent): every cluster flag counts, and the
 # second one here, printed by the substitution, is mainnet.
@@ -347,7 +376,7 @@ rm -rf "$DEVP"
 # ran headless, while it wrote to mainnet.
 echo "[the cluster a write really reaches: words, defaults and what the command moves]"
 RC="$(mktemp -d "${TMPDIR:-/tmp}/onchain-real.XXXXXX")"
-mkdir -p "$RC/bin" "$RC/home/.config/solana/cli" "$RC/proj/programs/p" "$RC/main app" "$RC/none/sub" "$RC/inline" "$RC/decoy" "$RC/cfg"
+mkdir -p "$RC/home/.config/solana/cli" "$RC/proj/programs/p" "$RC/main app" "$RC/none/sub" "$RC/inline" "$RC/decoy" "$RC/cfg"
 printf '[provider]\ncluster = "devnet"\nwallet = "id.json"\n\n[scripts]\ndeploy-main = "anchor deploy --provider.cluster=mainnet"\n' > "$RC/proj/Anchor.toml"
 printf '[provider]\ncluster = "mainnet"\n' > "$RC/main app/Anchor.toml"
 mkdir "$RC/proj/.git"
@@ -356,27 +385,11 @@ printf '[scripts]\ncluster = "devnet"\n\n[provider]\ncluster = "mainnet" # clust
 printf 'json_rpc_url: https://api.devnet.solana.com\nwebsocket_url: ""\nkeypair_path: /x\n' > "$RC/cfg/dev.yml"
 printf 'json_rpc_url: https://api.mainnet-beta.solana.com\nwebsocket_url: ""\nkeypair_path: /x\n' > "$RC/cfg/main.yml"
 printf 'json_rpc_url: https://api.devnet.solana.com\n' > "$RC/cfg/partial.yml"
-# A stand-in for the CLI with its own rule for a config file: the three required keys, or
-# mainnet-beta. $FAKE_DEFAULT is the machine's default cluster.
-cat > "$RC/bin/solana" <<'EOF'
-#!/bin/sh
-f=; prev=
-for a in "$@"; do [ "$prev" = -C ] && f=$a; prev=$a; done
-u=${FAKE_DEFAULT:-https://api.devnet.solana.com}
-if [ -n "$f" ]; then
-  u=https://api.mainnet-beta.solana.com
-  if grep -q '^websocket_url:' "$f" 2>/dev/null && grep -q '^keypair_path:' "$f"; then
-    u=$(sed -n 's/^json_rpc_url: *//p' "$f")
-  fi
-fi
-echo "RPC URL: $u "
-EOF
-chmod +x "$RC/bin/solana"
 # rv <tier> <headless 0|1> <dir> <command> [VAR=value...] -> deny | ask | silent
 rv() {
   local t=$1 hl=$2 d=$3 c=$4 pay out; shift 4
   pay="$(python3 -c 'import json,sys;print(json.dumps({"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":sys.argv[2],"tool_input":{"command":sys.argv[1]}}))' "$c" "$d")"
-  out="$(cd "$d" && printf '%s' "$pay" | env -u ANCHOR_PROVIDER_URL PATH="$RC/bin:$PATH" HOME="$RC/home" CLAUDE_PROJECT_DIR="$RC/proj" \
+  out="$(cd "$d" && printf '%s' "$pay" | env -u ANCHOR_PROVIDER_URL PATH="$STUB/bin:$PATH" HOME="$RC/home" CLAUDE_PROJECT_DIR="$RC/proj" \
     KIT_FIREWALL_TIER="$t" KIT_FIREWALL_HEADLESS="$hl" "$@" sh "$GUARD" 2>/dev/null)"
   case "$out" in *'"deny"'*) echo deny ;; *'"ask"'*) echo ask ;; *) echo silent ;; esac
 }
@@ -453,10 +466,12 @@ REAL_MAIN=(
   "ARGS=(a.so --url mainnet-beta); solana program deploy \"\${ARGS[@]}\""
   "python3 - <<'PY'"$'\n'"import subprocess"$'\n'"subprocess.run([\"anchor\",\"deploy\"], cwd=\"$RC/inline\")"$'\n'"PY"
 )
+# gated <command> -> what an interactive Relaxed session gets where that write is mainnet or
+# unknown: a refusal for a transfer of SOL, a prompt for the rest.
+gated() { case $1 in *spl-token*) echo ask ;; *transfer* | *" pay "*) echo deny ;; *) echo ask ;; esac; }
 for C in "${REAL_MAIN[@]}"; do
   assert_eq deny "$(rv relaxed 1 "$P" "$C")" "[relaxed] headless: mainnet, denied :: $C"
-  assert_eq ask  "$(rv relaxed 0 "$P" "$C")" "[relaxed] interactive: mainnet, asks :: $C"
-  assert_eq deny "$(rv high 0 "$P" "$C")" "[high] mainnet, denied :: $C"
+  assert_eq "$(gated "$C")" "$(rv relaxed 0 "$P" "$C")" "[relaxed] interactive: mainnet, $(gated "$C") :: $C"
 done
 # The machine's default is mainnet, and the text only looks as if it names devnet.
 for C in "solana transfer X 1 --with-memo 'paid -ud'" "solana transfer X 1 --with-memo \"paid --url devnet\"" \
@@ -507,16 +522,64 @@ DOUBT=(
   "solana transfer X 1 --url 'https://evil.example#@api.devnet.solana.com'"
   "solana config set --url \$RPC && solana transfer X 1"
 )
+for C in "${REAL_MAIN[0]}" "${REAL_MAIN[8]}" "${REAL_MAIN[13]}"; do
+  assert_eq deny "$(rv high 0 "$P" "$C")" "[high] mainnet, denied :: $C"
+done
 for C in "${DOUBT[@]}"; do
   assert_eq deny "$(rv relaxed 1 "$P" "$C")" "[relaxed] headless: a cluster the hook cannot tell is denied :: $C"
-  assert_eq ask  "$(rv relaxed 0 "$P" "$C")" "[relaxed] interactive: it asks :: $C"
-  assert_eq ask  "$(rv high 0 "$P" "$C")" "[high] interactive: it asks, as an unknown cluster does :: $C"
+  assert_eq "$(gated "$C")" "$(rv relaxed 0 "$P" "$C")" "[relaxed] interactive: $(gated "$C") :: $C"
 done
-# What is hard to undo is refused in every form the words show, at Off too.
-for C in "RUSTFLAGS='-A warnings' anchor deploy --final --provider.cluster devnet" "bash -euo pipefail -c 'solana program deploy a.so --final -ud'" \
-         "solana program-v4 -ud finalize PID" "varlock run -- solana program deploy a.so --final -ud" "anchor legacy-idl erase-authority -p PID --provider.cluster devnet"; do
-  for T in off relaxed high; do assert_eq deny "$(rv "$T" 0 "$P" "$C")" "[$T] irreversible, denied :: $C"; done
+for C in "${DOUBT[0]}" "${DOUBT[3]}" "${DOUBT[10]}"; do
+  assert_eq ask "$(rv high 0 "$P" "$C")" "[high] interactive: it asks, as an unknown cluster does :: $C"
 done
+# What cannot be undone, and a transfer of SOL: the cluster decides at Off and Relaxed, and
+# Medium and High refuse it on every cluster, in this hook or in a permission rule
+# (tests/test_firewall.sh), so there a burn, a close and a transfer are a prompt here.
+echo "[irreversible actions and SOL transfers: refused on mainnet and unknown, free on a test cluster]"
+# on <cluster|none> <command with @> -> the command with the cluster flag of its CLI at the @.
+on() { case $1 in none) printf '%s' "${2//@/}" ;; *) case $2 in anchor*) printf '%s' "${2//@/--provider.cluster $1}" ;; *) printf '%s' "${2//@/--url $1}" ;; esac ;; esac; }
+HARD=("solana program deploy a.so --final @" "solana program set-upgrade-authority PID --final @" "solana program close PID --bypass-warning @"
+      "solana program-v4 finalize PID @" "solana program-v4 @ finalize PID" "spl-token authorize MINT mint --disable @"
+      "anchor idl erase-authority -p PID @" "anchor @ idl erase-authority -p PID" "anchor legacy-idl erase-authority -p PID @"
+      "anchor deploy @ -- --final" "RUSTFLAGS='-A warnings' solana program deploy a.so --final @" "bash -euo pipefail -c 'solana program deploy a.so --final @'"
+      "varlock run -- solana program deploy a.so --final @" "solana program-v4 finalize PID @ 2> -h")
+LOST=("spl-token burn ACCT 1 @" "spl-token @ burn ACCT 1" "spl-token close ACCT @" "spl-token @ close --address ACCT" "solana close-vote-account VOTE DEST @")
+VALUE=("solana transfer X 1 @" "solana @ transfer X 1" "solana pay X 1 @" "solana withdraw-from-nonce-account N X 1 @" "solana authorize-nonce-account N NEW @")
+for C in "${HARD[@]}" "${LOST[@]}" "${VALUE[@]}"; do
+  for CL in devnet testnet localhost; do
+    [ "$CL" != localhost ] || case $C in anchor*) CL=localnet ;; esac
+    assert_eq silent "$(rv relaxed 0 "$P" "$(on "$CL" "$C")")" "[relaxed] free on a test cluster :: $(on "$CL" "$C")"
+  done
+  assert_eq silent "$(rv relaxed 1 "$P" "$(on none "$C")")" "[relaxed, headless] free on a devnet default :: $(on none "$C")"
+  for H in 0 1; do assert_eq deny "$(rv relaxed $H "$P" "$(on mainnet "$C")")" "[relaxed, headless $H] refused on mainnet :: $(on mainnet "$C")"; done
+  assert_eq deny "$(rv relaxed 0 "$P" "$(on https://rpc.mycorp.io "$C")")" "[relaxed] refused on an unknown cluster :: $(on https://rpc.mycorp.io "$C")"
+  assert_eq "silent deny" "$(rv off 0 "$P" "$(on devnet "$C")") $(rv off 0 "$P" "$(on mainnet "$C")")" "[off] the same: free on devnet, refused on mainnet :: $C"
+done
+for C in "${HARD[@]}"; do
+  for T in medium high; do assert_eq deny "$(rv "$T" 0 "$P" "$(on devnet "$C")")" "[$T] refused on devnet too :: $(on devnet "$C")"; done
+done
+for C in "${LOST[@]}" "${VALUE[@]}"; do
+  for T in medium high; do assert_eq ask "$(rv "$T" 0 "$P" "$(on devnet "$C")")" "[$T] as before: this hook asks, a rule refuses the plain form :: $(on devnet "$C")"; done
+done
+# The escape of a headless run is for what can be undone by whoever got it: a transfer, and
+# not what nobody can undo. Interactively there is none.
+for T in off relaxed; do
+  for C in "${VALUE[@]}"; do
+    assert_eq silent "$(rv "$T" 1 "$P" "$(on mainnet "$C")" CONFIRM_MAINNET=1)" "[$T] headless: CONFIRM_MAINNET=1 lets it run :: $(on mainnet "$C")"
+    assert_eq deny "$(rv "$T" 0 "$P" "$(on mainnet "$C")" CONFIRM_MAINNET=1)" "[$T] interactive: it does not :: $(on mainnet "$C")"
+  done
+  for C in "${HARD[@]}" "${LOST[@]}"; do
+    assert_eq deny "$(rv "$T" 1 "$P" "$(on mainnet "$C")" CONFIRM_MAINNET=1)" "[$T] headless: no escape :: $(on mainnet "$C")"
+  done
+done
+# Off gates nothing else: a mainnet deploy there is the user's choice of tier.
+for C in "solana program deploy a.so -um" "spl-token transfer M 1 X -um" "anchor deploy --provider.cluster mainnet"; do
+  assert_eq silent "$(rv off 0 "$P" "$C")" "[off] other writes are not this hook's :: $C"
+done
+# One command, several writes: each class by its own worst cluster.
+assert_eq deny "$(rv relaxed 0 "$P" "solana program deploy a.so --final -ud; solana program deploy b.so -um --final")" "[relaxed] one --final on mainnet beside one on devnet: refused"
+assert_eq ask "$(rv relaxed 0 "$P" "solana transfer X 1 -ud; solana program deploy b.so -um")" "[relaxed] a devnet transfer beside a mainnet deploy: the deploy asks"
+assert_eq silent "$(rv off 0 "$P" "solana transfer X 1 -ud; solana program deploy b.so -um")" "[off] the same: neither is refused"
 # Words that only name a write are not one.
 for C in "git commit -m 'solana transfer X 1 -um'" "echo solana transfer X 1 -um" "rg -- 'anchor deploy' docs" "man solana transfer" \
          "gh pr create --title t --body 'run solana transfer X 1 -um'" "grep -rn anchor deploy ." "brew install solana && echo anchor deploy"; do
@@ -525,13 +588,13 @@ done
 # The URL's user, password, path and query never reach the message, whatever spells it.
 for U in "https://user:s3cret@rpc.example/" "https://rpc.example/s3cret" "https://rpc.example/?api-key=s3cret" "https://s3cret@rpc.example:8899/x"; do
   LEAK="$(cd "$P" && python3 -c 'import json,sys;print(json.dumps({"tool_name":"Bash","cwd":sys.argv[2],"tool_input":{"command":sys.argv[1]}}))' "solana program deploy a.so --url '$U'" "$P" \
-    | env PATH="$RC/bin:$PATH" HOME="$RC/home" KIT_FIREWALL_TIER=relaxed KIT_FIREWALL_HEADLESS=0 sh "$GUARD" 2>&1 || true)"
+    | env PATH="$STUB/bin:$PATH" HOME="$RC/home" KIT_FIREWALL_TIER=relaxed KIT_FIREWALL_HEADLESS=0 sh "$GUARD" 2>&1 || true)"
   assert_contains "$LEAK" "rpc.example" "the prompt names the host of $U"
   assert_eq no "$(grep -q s3cret <<<"$LEAK" && echo yes || echo no)" "...and nothing else of it"
 done
 # A long command is read well inside the hook's 10 s timeout, which does not block when it
 # passes. In CPU seconds, so a busy machine does not decide: it takes about half of one.
-assert_eq yes "$(cd "$P" && PATH="$RC/bin:$PATH" HOME="$RC/home" KIT_FIREWALL_TIER=relaxed KIT_FIREWALL_HEADLESS=1 python3 - "$GUARD" "$P" <<'PY'
+assert_eq yes "$(cd "$P" && PATH="$STUB/bin:$PATH" HOME="$RC/home" KIT_FIREWALL_TIER=relaxed KIT_FIREWALL_HEADLESS=1 python3 - "$GUARD" "$P" <<'PY'
 import json, resource, subprocess, sys
 cmd = "\n".join("solana transfer 4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T 0.1 && cd programs && cd .." for _ in range(250))
 subprocess.run(["sh", sys.argv[1]], input=json.dumps({"tool_name": "Bash", "cwd": sys.argv[2], "tool_input": {"command": cmd}}), text=True, capture_output=True)
@@ -553,7 +616,7 @@ for t in "dev.yml silent" "partial.yml deny" "main.yml deny" "missing.yml deny";
 done
 # The message says what the hook could not tell, and what to write instead.
 DOUBT_MSG="$(cd "$P" && python3 -c 'import json,sys;print(json.dumps({"tool_name":"Bash","cwd":sys.argv[2],"tool_input":{"command":sys.argv[1]}}))' 'cd "$APP" && anchor deploy' "$P" \
-  | env PATH="$RC/bin:$PATH" HOME="$RC/home" KIT_FIREWALL_TIER=relaxed KIT_FIREWALL_HEADLESS=0 sh "$GUARD" 2>&1 || true)"
+  | env PATH="$STUB/bin:$PATH" HOME="$RC/home" KIT_FIREWALL_TIER=relaxed KIT_FIREWALL_HEADLESS=0 sh "$GUARD" 2>&1 || true)"
 assert_contains "$DOUBT_MSG" "or --provider.cluster" "the prompt names the flag that settles it"
 # Controls: each reading alone misses what the other catches, and a word reading that died
 # part way is not "no flags found".
@@ -658,7 +721,13 @@ for C in "anchor idl erase-authority -p $PID --provider.cluster mainnet" \
          "anchor --provider.cluster devnet idl erase-authority -p $PID" \
          "anchor idl --provider.cluster http://localhost:8899 erase-authority -p $PID" \
          "spl-token -ud authorize MINT mint --disable"; do
-  for T in off relaxed high; do want "$T" deny "irreversible wherever it points" "$C"; done
+  want high deny "irreversible wherever it points" "$C"
+  for T in off relaxed; do
+    case $C in
+      *mainnet*) want "$T" deny "irreversible on mainnet" "$C" ;;
+      *) want "$T" silent "irreversible on a test cluster" "$C" ;;
+    esac
+  done
 done
 
 CFG306="${TMPDIR:-/tmp}/kit-onchain-306.$$.yml"
@@ -691,14 +760,21 @@ MAINNET306=(
   "spl-token --program-2022 -um transfer MINT 1 RECIP"
 )
 for C in "${MAINNET306[@]}"; do
-  want relaxed ask  "mainnet asks below High" "$C"
+  case $C in
+    spl-token*) want relaxed ask "mainnet asks below High" "$C" ;;
+    *transfer* | *nonce* | *close-vote*) want relaxed deny "mainnet: a transfer, a nonce account and a close are refused" "$C" ;;
+    *) want relaxed ask "mainnet asks below High" "$C" ;;
+  esac
   want high    deny "mainnet is denied at High" "$C"
 done
-echo "[#306: devnet still asks at every tier]"
-for C in "solana -ud transfer TO 0.5" "solana -ud stake-authorize STAKE --new-stake-authority X" \
+echo "[#306: devnet behind a global option]"
+for C in "solana -ud transfer TO 0.5" "solana -ud authorize-nonce-account NONCE NEW" "solana -ud transfer -- TO --help"; do
+  want relaxed silent "free on devnet" "$C"
+  want high    ask    "High asks" "$C"
+done
+for C in "solana -ud stake-authorize STAKE --new-stake-authority X" \
          "anchor idl set-authority -p $PID -n NEW --provider.cluster devnet" \
-         "spl-token approve ACCT 100 DELEGATE -ud" "solana -ud authorize-nonce-account NONCE NEW" \
-         "solana -ud transfer -- TO --help"; do
+         "spl-token approve ACCT 100 DELEGATE -ud"; do
   want relaxed ask "devnet asks" "$C"
   want high    ask "devnet asks at High too" "$C"
 done
@@ -729,7 +805,14 @@ for C in "solana program deploy p.so --final # --help" \
          "solana program deploy --final --help p.so" \
          "solana program-v4 finalize PID 2> -h" \
          "spl-token authorize MINT mint --disable \$(: --help)"; do
-  for T in relaxed high; do want "$T" deny "irreversible, whatever the help word says" "$C"; done
+  want high deny "irreversible, whatever the help word says" "$C"
+done
+# At Relaxed the cluster decides, and a word that is no help word does not hide the write.
+for C in "solana program deploy p.so --final -um # --help" \
+         "anchor idl erase-authority -p $PID --provider.cluster mainnet # -h" \
+         "solana program-v4 finalize PID -um 2> -h" \
+         "spl-token authorize MINT mint --disable -um \$(: --help)"; do
+  want relaxed deny "irreversible on mainnet, whatever the help word says" "$C"
 done
 for C in "solana -um program deploy p.so # -h" \
          "solana -um transfer TO 1 > --help" \
@@ -741,7 +824,7 @@ for C in "solana -um program deploy p.so # -h" \
          "solana -um program set-upgrade-authority PID --new-upgrade-authority X 'a --version'" \
          "solana -um transfer TO 1 --help" \
          "solana -um transfer TO 1 -- --help"; do
-  want relaxed ask  "a help word that is not argv does not exempt the write" "$C"
+  want relaxed "$(gated "$C")" "a help word that is not argv does not exempt the write" "$C"
   want high    deny "and High still denies it on mainnet" "$C"
 done
 # Option values with spaces: the verb is still found behind them.
@@ -749,7 +832,7 @@ for C in "solana -k 'my kp.json' -um stake-authorize STAKE --new-stake-authority
          "solana -k my\\ kp.json -um stake-authorize STAKE --new-stake-authority X" \
          "solana --keypair \"a b c.json\" --url mainnet-beta transfer TO 1" \
          "spl-token --fee-payer 'my payer.json' -um approve ACCT 1 DELEGATE"; do
-  want relaxed ask  "a quoted or escaped option value does not hide the verb" "$C"
+  want relaxed "$(gated "$C")" "a quoted or escaped option value does not hide the verb" "$C"
   want high    deny "mainnet behind a spaced option value is denied at High" "$C"
 done
 
@@ -765,11 +848,12 @@ for C in "solana --url \"\$(cat .rpc)\" transfer X 1" \
          "solana --url \$(cat .rpc) program deploy p.so" \
          "solana --url \`cat .rpc\` transfer X 1" \
          "solana -u \"\$(cat .rpc)\" -k \"\$(echo a b)\" stake-authorize STAKE --new-stake-authority X"; do
-  for T in relaxed high; do want "$T" ask "an unresolvable cluster asks" "$C"; done
+  want relaxed "$(gated "$C")" "an unresolvable cluster is an unknown one" "$C"
+  want high ask "an unresolvable cluster asks" "$C"
 done
 for C in "anchor --provider.wallet \$(pwd)/id.json deploy --provider.cluster mainnet" \
          "solana -k \$(pwd)/id.json -um transfer X 1"; do
-  want relaxed ask  "mainnet behind a substituted option value asks" "$C"
+  want relaxed "$(gated "$C")" "mainnet behind a substituted option value is gated" "$C"
   want high    deny "and is denied at High" "$C"
 done
 want relaxed silent "a read behind a substituted option value stays silent" "solana --url \$(cat .rpc) balance"
@@ -779,9 +863,9 @@ want relaxed silent "a read behind a substituted option value stays silent" "sol
 echo "[#306 on #316: the help exemption and the irreversible set are per statement]"
 for T in off relaxed medium high; do
   want "$T" deny "the irreversible statement after a help call is still refused" \
-    "solana transfer -h; anchor idl erase-authority --program-id X"
+    "solana transfer -h; anchor idl erase-authority --program-id X --provider.cluster mainnet"
   want "$T" deny "--final in the second statement exits 2" \
-    "solana transfer X 1; solana program deploy --final p.so"
+    "solana transfer X 1 -ud; solana program deploy --final p.so -um"
 done
 want relaxed ask  "the mainnet write after a help call is still gated" \
   "spl-token approve --help; anchor deploy --provider.cluster mainnet"

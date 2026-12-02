@@ -531,15 +531,23 @@ kit_gate_ask() {
 # prompt (#307).
 kit_confirm() {
   case $1 in
-    mainnet) _c=${CONFIRM_MAINNET-}; _v=CONFIRM_MAINNET ;;
-    publish) _c=${CONFIRM_PUBLISH-}; _v=CONFIRM_PUBLISH ;;
+    mainnet) _v=CONFIRM_MAINNET ;;
+    publish) _v=CONFIRM_PUBLISH ;;
     *) kit_deny "$2" ;;
   esac
   kit_known_headless || return 0
-  case $_c in
-    1 | true | yes) return 0 ;;
-  esac
+  kit_confirmed "$1" && return 0
   kit_deny "$2 No interactive user to confirm this; re-run with $_v=1 if it is intended."
+}
+
+# kit_confirmed <mainnet|publish> — the matching CONFIRM_* variable is set.
+kit_confirmed() {
+  case $1 in
+    mainnet) _c=${CONFIRM_MAINNET-} ;;
+    publish) _c=${CONFIRM_PUBLISH-} ;;
+    *) return 1 ;;
+  esac
+  case $_c in 1 | true | yes) return 0 ;; *) return 1 ;; esac
 }
 
 # ---------------------------------------------------------------- shared regexes

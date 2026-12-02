@@ -18,7 +18,7 @@ A plugin's `plugin.json` `settings` object honors only `agent` and `subagentStat
 
 **What still holds**
 
-- **The kit's two guards.** The on-chain guard refuses the irreversible set and asks before on-chain writes; the egress guard refuses a recursive `rm` aimed at a root, home or project directory, `kill -1` and killing a peer agent by name, and gates publishing, secrets sent to the network, `git config` keys that run a program, and `git -c`.
+- **The kit's two guards.** On mainnet, and on a cluster it cannot identify, the on-chain guard refuses the irreversible set and a transfer of SOL; it asks before other on-chain writes; the egress guard refuses a recursive `rm` aimed at a root, home or project directory, `kill -1` and killing a peer agent by name, and gates publishing, secrets sent to the network, `git config` keys that run a program, and `git -c`.
 - **safe-ai-skill**, which the plugin installs as a dependency: among its gates, a nested `claude` with a policy-weakening flag behind a package runner or named by path, the Read and Grep tools on `gh`'s host file, and the commands inside a `sh -c` or `bash -c` string. In a plugin install it is the only layer for those.
 
 **What is missing**

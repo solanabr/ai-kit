@@ -217,7 +217,12 @@ SECURITY = os.path.join(TARGET, SECURITY_REL)
 #           SB_HOST_CREDENTIALS add the cloud CLIs' token stores at Medium and High;
 #           DENY_BROWSER_STORES adds a wallet extension's IndexedDB store at every
 #           tier; DENY_SECRET_READS_VIA_BASH adds `cat` of the dotenvx and varlock key
-#           stores at every tier.
+#           stores at every tier.  And DENY_IRREVERSIBLE_ONCHAIN leaves Off and Relaxed:
+#           a glob cannot see the cluster, so `solana transfer -ud`, `spl-token burn` on a
+#           local validator and `--final` on devnet were refused there. onchain-guard.sh
+#           refuses the set at those two tiers on mainnet and on a cluster it cannot name.
+#           The two rules on `solana config set -k` stay at every tier, as
+#           DENY_DEFAULT_SIGNER.
 RULE_SET_VERSION = 15
 # enforced.ruleIdsScope: this record lists the generated block and nothing else. Records
 # without it predate #165, when a first apply recorded the user's own rules as well.
@@ -521,10 +526,10 @@ ALLOW.insert(ALLOW.index(_GIT_ALLOW) + 1, ALLOW_GIT_SAFE_CONFIG)
 # DENY_MCP_PLAYWRIGHT_EXECUTION (Medium and High), DENY_MCP_CLOUDFLARE_EXECUTION and
 # DENY_MCP_PLAYWRIGHT_EVALUATE (High only), DENY_ENV_WRITE (Medium only), DENY_ENV_READ
 # and DENY_GH_HOSTS_READ (one High-only, one Medium and High, both Read denies), and the
-# four Bash deny groups at Medium and High: DENY_GH_API, DENY_PROCESS_KILL (kill -9,
-# killall, pkill), DENY_DOCKER_DESTRUCTIVE (container/image/volume removal) and
-# DENY_BASH_C. Those four are the only Bash denies in the corpus that vary by tier; every
-# other Bash deny is identical at all four. The residual is unchanged: a block
+# five Bash deny groups at Medium and High: DENY_GH_API, DENY_PROCESS_KILL (kill -9,
+# killall, pkill), DENY_DOCKER_DESTRUCTIVE (container/image/volume removal), DENY_BASH_C
+# and DENY_IRREVERSIBLE_ONCHAIN. Those five are the only Bash denies in the corpus that
+# vary by tier; every other Bash deny is identical at all four. The residual is unchanged: a block
 # hand-copied into user or managed scope stops tracking the tier, and those denies then
 # cannot be lifted.
 #
@@ -1352,6 +1357,10 @@ DENY_UNRECOVERABLE_REMOTE = [
     "Bash(gh repo delete)",
 ]
 
+# Medium and High, on every cluster: what cannot be undone, and a transfer of SOL or of a
+# nonce account. Not at Off or Relaxed, where a test cluster is the user's own to burn,
+# close and finalise on, and a glob cannot tell one from mainnet. onchain-guard.sh can: at
+# those two tiers it refuses the same set on mainnet and on a cluster it cannot name.
 DENY_IRREVERSIBLE_ONCHAIN = [
     "Bash(solana program deploy *--final*)",
     "Bash(solana program deploy --final*)",
@@ -1374,7 +1383,9 @@ DENY_IRREVERSIBLE_ONCHAIN = [
     "Bash(solana withdraw-from-nonce-account *)",
     "Bash(spl-token burn *)",
     "Bash(spl-token close *)",
-    # Repointing the default signer is invisible in every later command.
+]
+# Every tier. Repointing the default signer is invisible in every later command.
+DENY_DEFAULT_SIGNER = [
     "Bash(solana config set *-k*)",
     "Bash(solana config set -k*)",
 ]
@@ -1402,6 +1413,7 @@ def option_first(rules):
 
 
 DENY_IRREVERSIBLE_ONCHAIN += option_first(DENY_IRREVERSIBLE_ONCHAIN)
+DENY_DEFAULT_SIGNER += option_first(DENY_DEFAULT_SIGNER)
 
 DENY_SUPPLY_CHAIN = [
     # Publishing is NOT here. It is irreversible (npm unpublish closes after 72h,
@@ -1566,7 +1578,7 @@ DENY = [
     DENY_GIT_DASH_C,
     DENY_GIT_DASH_LOWER_C,
     DENY_UNRECOVERABLE_REMOTE,
-    DENY_IRREVERSIBLE_ONCHAIN,
+    DENY_DEFAULT_SIGNER,
     DENY_SUPPLY_CHAIN,
 ]
 
@@ -1941,7 +1953,7 @@ def plan(tier):
     high = tier == "high"
 
     # Tier-varying permissions.deny groups, assembled in one place so the order the
-    # generator writes them in is fixed. Four of these are Bash rules, which every other
+    # generator writes them in is fixed. Five of these are Bash rules, which every other
     # Bash deny deliberately is not — see the note on permissions.deny below.
     deny_extra = []
     if high:
@@ -1955,6 +1967,7 @@ def plan(tier):
         deny_extra.append(DENY_PROCESS_KILL)
         deny_extra.append(DENY_DOCKER_DESTRUCTIVE)
         deny_extra.append(DENY_BASH_C)
+        deny_extra.append(DENY_IRREVERSIBLE_ONCHAIN)
     if tier == "medium":
         deny_extra.append(DENY_ENV_WRITE)
 
@@ -1972,14 +1985,16 @@ def plan(tier):
         # Tier-varying deny groups, all of them: DENY_SELF_PROTECTION,
         # DENY_GIT_CONFIG_AND_HOOKS and DENY_ENV_READ at High, DENY_ENV_WRITE at Medium
         # alone, DENY_GH_API, DENY_GH_HOSTS_READ, DENY_CLOUD_CREDENTIALS_READ,
-        # DENY_PROCESS_KILL, DENY_DOCKER_DESTRUCTIVE and DENY_BASH_C at Medium and High,
-        # and the four MCP
+        # DENY_PROCESS_KILL, DENY_DOCKER_DESTRUCTIVE, DENY_BASH_C and
+        # DENY_IRREVERSIBLE_ONCHAIN at Medium and High, and the four MCP
         # groups appended after the Off early-return below.
         #
-        # DENY_GH_API, DENY_PROCESS_KILL, DENY_DOCKER_DESTRUCTIVE and DENY_BASH_C are the
-        # four Bash deny groups that vary by tier (process control and container/volume
-        # removal are day-to-day work at Relaxed and SIGTERM is never gated, and a skill's
-        # `bash -c` set-up line — memsearch's recall — has to run at the default tier, so
+        # DENY_GH_API, DENY_PROCESS_KILL, DENY_DOCKER_DESTRUCTIVE, DENY_BASH_C and
+        # DENY_IRREVERSIBLE_ONCHAIN are the
+        # five Bash deny groups that vary by tier (process control and container/volume
+        # removal are day-to-day work at Relaxed and SIGTERM is never gated, a skill's
+        # `bash -c` set-up line — memsearch's recall — has to run at the default tier, and
+        # a burn or a transfer on devnet is the user's own, so
         # the diligent tiers carry them and Relaxed does not). They carry the residual
         # every tier-varying group carries: /firewall subtracts exactly enforced.ruleIds
         # from the one file it owns, so a descent really does lift them, but a generated

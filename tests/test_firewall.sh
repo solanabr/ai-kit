@@ -481,7 +481,7 @@ done
 # rule set above is clean, so a probe that only ever said "none" would pass it too —
 # these have to fail.
 plant() { # plant <label> <expected substring> <add-rule|-> <drop-rule|->
-  python3 - "$WORK/gen.relaxed.json" "$WORK/planted.json" "$3" "$4" <<'PY'
+  python3 - "$WORK/gen.medium.json" "$WORK/planted.json" "$3" "$4" <<'PY'
 import json, sys
 src, dst, add, drop = sys.argv[1:5]
 s = json.load(open(src))
@@ -698,12 +698,13 @@ done
 #   * The Edit denies, High only: self-protection, because below High the kit defers to
 #     a user customizing their own installation, and the .git/config and .git/hooks/
 #     fence, because below High it defers to the user on their own repository.
-#   * Four Bash deny GROUPS at Medium and High: Bash(gh api *) (rule set 5), the kill
+#   * Five Bash deny GROUPS at Medium and High: Bash(gh api *) (rule set 5), the kill
 #     group (kill -9/killall/pkill) and the docker destructive group (container, image
 #     and volume removal), both moved off every-tier in rule set 10 because process
-#     control and container cleanup are day-to-day work at Relaxed, and Bash(bash -c *),
+#     control and container cleanup are day-to-day work at Relaxed, Bash(bash -c *),
 #     moved in rule set 10 so a skill's bash -c set-up line (memsearch's recall) runs at
-#     the default tier.
+#     the default tier, and the on-chain group, moved in rule set 15 because a glob cannot
+#     tell devnet from mainnet and onchain-guard.sh can.
 # A Bash deny is the one that most plausibly reaches user or managed scope by
 # hand-copying, where no descent can lift it, so the varying Bash set is pinned by exact
 # rule string and exact tier set rather than waved through by shape. Anything outside that
@@ -711,6 +712,25 @@ done
 # caught the attempt to lower Bash(git -C *) to High, since a -C prefix defeats every
 # subcommand-anchored destructive git glob and the rule set has to stay tier-invariant.
 echo "[never-allowed set]"
+# The on-chain group, spelled out: each rule and, for solana and spl-token, its twin behind
+# a global option.
+ONCHAIN_RULES="$(cat <<'PY'
+ONCHAIN = {'Bash(anchor * --final*)', 'Bash(anchor --final*)'} | {
+    'Bash(%s%s)' % (b, r) for b, rules in (
+        ('solana ', ('program deploy *--final*', 'program deploy --final*', 'program set-upgrade-authority *--final*',
+                     'program set-upgrade-authority --final*', 'program close *--bypass-warning*', 'program close --bypass-warning*',
+                     'program-v4 finalize *', 'transfer *', 'close-vote-account *', 'authorize-nonce-account *',
+                     'withdraw-from-nonce-account *')),
+        ('spl-token ', ('authorize *--disable*', 'authorize --disable*', 'burn *', 'close *'))) for r in rules} | {
+    'Bash(%s-* %s)' % (b, r) for b, rules in (
+        ('solana ', ('program deploy *--final*', 'program deploy --final*', 'program set-upgrade-authority *--final*',
+                     'program set-upgrade-authority --final*', 'program close *--bypass-warning*', 'program close --bypass-warning*',
+                     'program-v4 finalize *', 'program-v4 finalize', 'transfer *', 'transfer', 'close-vote-account *', 'close-vote-account',
+                     'authorize-nonce-account *', 'authorize-nonce-account', 'withdraw-from-nonce-account *',
+                     'withdraw-from-nonce-account')),
+        ('spl-token ', ('authorize *--disable*', 'authorize --disable*', 'burn *', 'burn', 'close *', 'close'))) for r in rules}
+PY
+)"
 BASH_VARY="$(python3 -c "
 import json
 tiers = '$TIERS'.split()
@@ -718,11 +738,12 @@ by = {t: {r for r in ((json.load(open('$WORK/gen.%s.json' % t)).get('permissions
 union = set().union(*by.values())
 common = set.intersection(*by.values())
 varying = union - common
+$ONCHAIN_RULES
 expect = {'Bash(gh api *)', 'Bash(kill -9 *)', 'Bash(killall *)', 'Bash(pkill *)',
           'Bash(docker rm *)', 'Bash(docker rmi *)', 'Bash(docker system prune *)',
           'Bash(docker volume rm *)', 'Bash(docker compose down *-v*)',
           'Bash(docker compose down -v*)', 'Bash(docker compose down *--volumes*)',
-          'Bash(docker compose down --volumes*)', 'Bash(bash -c *)'}
+          'Bash(docker compose down --volumes*)', 'Bash(bash -c *)'} | ONCHAIN
 tierbad = sorted(r for r in varying if [t for t in tiers if r in by[t]] != ['medium', 'high'])
 if varying != expect:
     print('SETDIFF +%s -%s' % (sorted(varying - expect), sorted(expect - varying)))
@@ -731,13 +752,14 @@ elif tierbad:
 else:
     print('ok')" 2>/dev/null)"
 assert_eq "ok" "$BASH_VARY" \
-  "the tier-varying Bash denies are exactly gh api + the kill group + the docker group + bash -c, all at medium and high"
+  "the tier-varying Bash denies are exactly gh api + the kill group + the docker group + bash -c + the on-chain group, all at medium and high"
 
 # And the tier-varying remainder is exactly the sanctioned set -- nothing else may start
 # varying here without this test being updated on purpose.
 VARY_KIND="$(python3 -c "
 import json
-ALLOWED = {'Bash(gh api *)', 'Read(~/.config/gh/' 'hosts.yml)',
+$ONCHAIN_RULES
+ALLOWED = ONCHAIN | {'Bash(gh api *)', 'Read(~/.config/gh/' 'hosts.yml)',
            'Bash(kill -9 *)', 'Bash(killall *)', 'Bash(pkill *)',
            'Bash(docker rm *)', 'Bash(docker rmi *)', 'Bash(docker system prune *)',
            'Bash(docker volume rm *)', 'Bash(docker compose down *-v*)',
@@ -1053,9 +1075,12 @@ assert_eq "no" "$(python3 "$WORK/gap_probe.py" --match "git --config-env *" \
 # every rule in DENY_IRREVERSIBLE_ONCHAIN is anchored on the literal subcommand, so
 # `solana -um transfer` ran at every tier while `solana transfer` was denied. Each solana
 # and spl-token rule now has a `<bin> -* <rest>` twin. Judged against the whole generated
-# deny set, in both directions: a read behind the same options stays open.
+# deny set, in both directions: a read behind the same options stays open. Since rule set
+# 15 the group is Medium's and High's: at Off and Relaxed the cluster decides, and only
+# onchain-guard.sh can read it (tests/test_onchain_guard.sh).
 echo "[on-chain denies behind global options]"
 for t in $TIERS; do
+  case $t in off | relaxed) WANT=no ;; *) WANT=yes ;; esac
   assert_eq "none" "$(python3 -c "
 import json
 deny = set((json.load(open('$WORK/gen.$t.json')).get('permissions') or {}).get('deny') or [])
@@ -1072,9 +1097,13 @@ print(' '.join(r for r in ('Bash(solana close *)', 'Bash(solana authorize *)') i
              "spl-token -um burn ACCT 1" "spl-token --url mainnet-beta close --address ACCT" \
              "solana -um program deploy --final p.so" "solana -um program close PID --bypass-warning" \
              "solana -um program-v4 finalize PID" "spl-token -um authorize MINT mint --disable" \
-             "solana -um config set -k other.json"; do
+             "solana program deploy --final p.so" "spl-token burn ACCT 1" "anchor deploy --final"; do
+    assert_eq "$WANT" "$([ "$(python3 "$WORK/gap_probe.py" --deny-matches "$WORK/gen.$t.json" "$cmd" 2>&1)" != none ] && echo yes || echo no)" \
+      "$t, a permission rule on \`$cmd\`: $WANT"
+  done
+  for cmd in "solana config set -k other.json" "solana -um config set -k other.json" "solana config set --url devnet --keypair other.json"; do
     assert_eq "yes" "$([ "$(python3 "$WORK/gap_probe.py" --deny-matches "$WORK/gen.$t.json" "$cmd" 2>&1)" != none ] && echo yes || echo no)" \
-      "$t denies \`$cmd\`"
+      "$t denies repointing the default signer: \`$cmd\`"
   done
   for cmd in "solana -um balance" "solana --url mainnet-beta account ADDR" "solana -um program show PID" \
              "solana -k kp.json address" "solana -ud stake-account STAKE" "solana -um vote-account VOTE" \

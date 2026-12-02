@@ -183,17 +183,19 @@ for FILE in "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/plugin/hooks/hooks.js
   run "$CHAIN" "$WORK" "solana program close --buffers -ud"
   assert_contains "$OUT" '"permissionDecision":"ask"' "reclaiming buffer SOL asks instead of failing"
 
-  # Irreversible actions: exit 2.
+  # Irreversible actions: exit 2 on mainnet. On a test cluster Relaxed leaves them alone.
   for c in "solana program set-upgrade-authority PID --final" "solana program close PID --bypass-warning" \
            "solana program deploy x.so --final" "spl-token authorize MINT mint --disable"; do
+    run "$CHAIN" "$WORK" "$c -um"
+    assert_eq "2" "$RC" "on-chain gate blocks: $c -um"
     run "$CHAIN" "$WORK" "$c"
-    assert_eq "2" "$RC" "on-chain gate blocks: $c"
+    assert_eq "0|" "$RC|$OUT$ERR" "on a devnet default it runs: $c"
   done
 
   # Wrapper forms get the bare command's decision (#110): the gate normalises each
   # statement before matching, dropping wrapper binaries with their own options.
   DEPLOY="solana program deploy p.so --url mainnet-beta"
-  FINAL="solana program set-upgrade-authority PID --final"
+  FINAL="solana program set-upgrade-authority PID --final -um"
   for w in "env %s" "env -u HOME FOO=1 %s" "echo p.so | xargs -I{} %s" "sh -c '%s'" "bash -lc \"%s\"" \
            "/usr/local/bin/%s" "nohup %s &" "time %s" "command %s" "sudo -E %s" "timeout 60 %s" \
            "sudo env X=1 nohup %s" "cd x && %s" "x=\$(%s)" "echo \"\$(%s)\"" "bash <<'EOF'${NL}%s${NL}EOF"; do
@@ -599,11 +601,11 @@ for TIER in off relaxed medium high; do
   assert_eq "$B" "$DECISION" "mainnet deploy: ctx_execute matches Bash at $TIER ($B)"
 done
 
-# --- The irreversible set is deny at every tier, MCP included.
+# --- The irreversible set is deny at every tier on mainnet, MCP included.
 for TIER in off relaxed medium high; do
   run_mcp "$M_CHAIN" "$TIER" mcp__context-mode__ctx_execute \
-    '{"language":"shell","code":"solana program deploy --final ./t.so"}'
-  assert_eq "deny" "$DECISION" "ctx_execute carrying --final is denied at $TIER"
+    '{"language":"shell","code":"solana program deploy --final ./t.so --url mainnet-beta"}'
+  assert_eq "deny" "$DECISION" "ctx_execute carrying --final on mainnet is denied at $TIER"
 done
 
 # --- Every shape the server offers, not just ctx_execute.
@@ -1020,15 +1022,17 @@ same "$M_CHAIN" ask ask deny "$DA" "if true${NL}then $DA${NL}fi" "$MUT_KW"
 same "$M_CHAIN" ask ask deny "x=\$($DA)" "x=\$(if true; then $DA; fi)" "$MUT_KW"
 same "$M_CHAIN" ask ask deny "bash -c \"$DA\"" "bash -c \"if true; then $DA; fi\"" "$MUT_KW"
 same "$M_CHAIN" ask ask deny "sh -c '$DS'" "sh -c '! $DS'" "$MUT_KW"
-same "$M_CHAIN" deny deny deny "$DF" "if ! $DF; then :; fi" "$MUT_KW"
-same "$M_CHAIN" deny deny deny "bash <<'EOF'${NL}$DF${NL}EOF" "if true; then bash <<'EOF'${NL}$DF${NL}EOF${NL}fi" "$MUT_KW"
-same "$M_CHAIN" deny deny deny "bash <<'EOF'${NL}$DF${NL}EOF" "bash <<'EOF'${NL}if true; then $DF; fi${NL}EOF" "$MUT_KW"
+# The default cluster is devnet here, so what cannot be undone is the user's own at Relaxed
+# and refused above it; the controls need a mutant that loses the --final to show at High.
+same "$M_CHAIN" silent deny deny "$DF" "if ! $DF; then :; fi" "$MUT_KW"
+same "$M_CHAIN" silent deny deny "bash <<'EOF'${NL}$DF${NL}EOF" "if true; then bash <<'EOF'${NL}$DF${NL}EOF${NL}fi" "$MUT_KW"
+same "$M_CHAIN" silent deny deny "bash <<'EOF'${NL}$DF${NL}EOF" "bash <<'EOF'${NL}if true; then $DF; fi${NL}EOF" "$MUT_KW"
 
 echo "[on-chain: a backslash-newline continuation]"
 same "$M_CHAIN" ask ask deny "solana program deploy ./t.so --url mainnet-beta" \
   "solana program deploy ./t.so $BS${NL}--url mainnet-beta" "$MUT_CONT"
-same "$M_CHAIN" deny deny deny "$DF" "solana program set-upgrade-authority PID $BS${NL}--final" "$MUT_CONT"
-same "$M_CHAIN" deny deny deny "$DF" "solana program $BS${NL}set-upgrade-authority PID --final" "$MUT_CONT"
+same "$M_CHAIN" silent deny deny "$DF" "solana program set-upgrade-authority PID $BS${NL}--final" "$MUT_CONT"
+same "$M_CHAIN" silent deny deny "$DF" "solana program $BS${NL}set-upgrade-authority PID --final" "$MUT_CONT"
 # No control for this one: a continuation between whole words costs the word reading
 # (onchain-cluster.awk) nothing, so the gate holds with the joining taken out.
 for t in relaxed medium high; do
@@ -1037,7 +1041,7 @@ for t in relaxed medium high; do
   assert_eq "$want" "$DECISION" "[$t] $want, as its bare form: anchor deploy $BS\\n  --provider.cluster mainnet"
 done
 same "$M_CHAIN" ask ask deny "$DS" "sol$BS${NL}ana program deploy --url mainnet-beta ./t.so" "$MUT_CONT"
-same "$M_CHAIN" deny deny deny "bash <<'EOF'${NL}$DF${NL}EOF" "bash $BS${NL}<<'EOF'${NL}$DF${NL}EOF" "$MUT_CONT"
+same "$M_CHAIN" silent deny deny "bash <<'EOF'${NL}$DF${NL}EOF" "bash $BS${NL}<<'EOF'${NL}$DF${NL}EOF" "$MUT_CONT"
 # A continuation can split the verb itself, and the cheap pre-filter on the raw JSON
 # matched whole words only.
 control "$M_CHAIN" "$MUT_PRE" "sol$BS${NL}ana program deploy --url mainnet-beta ./t.so" deny
@@ -1055,7 +1059,7 @@ same "$M_CHAIN" ask ask deny "sudo -g wheel $DS" "sudo --group wheel $DS" "$MUT_
 same "$M_CHAIN" ask ask deny "env -u X $DS" "env --unset X $DS" "$MUT_LONG"
 # The heredoc reader walks the same table now, so a shell fed a body behind a
 # wrapper option still runs it.
-same "$M_CHAIN" deny deny deny "bash <<'EOF'${NL}$DF${NL}EOF" "nice -n 5 bash <<'EOF'${NL}$DF${NL}EOF" "$MUT_HDOPT"
+same "$M_CHAIN" silent deny deny "bash <<'EOF'${NL}$DF${NL}EOF" "nice -n 5 bash <<'EOF'${NL}$DF${NL}EOF" "$MUT_HDOPT"
 
 echo "[on-chain: what only names a gated command stays silent]"
 quiet "$M_CHAIN" "if [ -f x ]; then echo done; fi"
@@ -1157,7 +1161,7 @@ LINE = "some ordinary line of file text here\n"
 cases = {
     "line40k": fill("ab ", 40000, "echo "),
     "line30k": fill("ab ", 30000, "echo "),
-    "final": "solana program set-upgrade-authority PID --final" + fill(" \\\n  x", 234000),
+    "final": "solana program set-upgrade-authority PID --final -um" + fill(" \\\n  x", 234000),
     "cat200k": "cat > f.txt <<'EOF'\n" + LINE * 5500 + "EOF",
     "cat433k": "cat > f.txt <<'EOF'\n" + LINE * 12000 + "EOF",
     "lines": "cat > f.txt <<'EOF'\n" + "yyy\n" * 10100 + "EOF",
@@ -1608,18 +1612,18 @@ echo "[on-chain, as the bare command]"
 same "$M_CHAIN" ask ask ask "anchor deploy" "sh -c 'anchor deploy'" "$MUT_CHAINPAY"
 same "$M_CHAIN" ask ask deny "$DA" "git rebase -x '$DA' main" "$MUT_REBASEX"
 same "$M_CHAIN" ask ask deny "$DA" "flock /tmp/l -c '$DA'" "$MUT_FLOCKC"
-same "$M_CHAIN" deny deny deny "$DF" "git submodule foreach '$DF'" "$MUT_FOREACH"
-same "$M_CHAIN" deny deny deny "$DF" "flock /tmp/l -c '$DF'" "$MUT_FLOCKC"
+same "$M_CHAIN" silent deny deny "$DF" "git submodule foreach '$DF'" "$MUT_FOREACH"
+same "$M_CHAIN" silent deny deny "$DF" "flock /tmp/l -c '$DF'" "$MUT_FLOCKC"
 # Already read before this change, by strip()/ST_PAYLOAD (#279): a wrapper's quoted payload
 # whose verb is followed by more words, so the closing quote is absorbed. Asserted at parity
 # with the bare command as a non-regression; no control, since this change is not what gates them.
-for C in "watch '$DA'|ask" "env -S '$DA'|ask" "watch '$DF'|deny" "bash -c '$DF'|deny"; do
+for C in "watch '$DA'|ask" "env -S '$DA'|ask" "watch '$DF -um'|deny" "bash -c '$DF -um'|deny"; do
   cmd="${C%|*}"; wh="${C##*|}"
   run_bash "$M_CHAIN" relaxed "$cmd"; assert_eq "$wh" "$DECISION" "[relaxed] onchain still reads the wrapped payload: ${cmd//$NL/\\n}"
   run_bash "$M_CHAIN" high "$cmd"; assert_eq deny "$DECISION" "[high] onchain still reads the wrapped payload: ${cmd//$NL/\\n}"
 done
 # Off gates the irreversible set regardless of tier, so a payload carrying it is denied there too.
-for C in "git submodule foreach '$DF'" "flock /tmp/l -c '$DF'" "bash -c '$DF'" "watch '$DF'"; do
+for C in "git submodule foreach '$DF -um'" "flock /tmp/l -c '$DF -um'" "bash -c '$DF -um'" "watch '$DF -um'"; do
   run_bash "$M_CHAIN" off "$C"; assert_eq deny "$DECISION" "[off] the irreversible set is denied inside a code string: ${C//$NL/\\n}"
 done
 
@@ -1666,7 +1670,7 @@ assert_eq "yes" "$([ -n "$MUT_DEPTH" ] && [ -d "$MUT_DEPTH/.claude/hooks" ] && e
 # publish's ladder (the coordinator's example), and depth 3 — the limit itself — is
 # read, not refused.  egress and onchain carry a flipping control.
 same "$M_EGRESS" ask deny deny "npm publish" "$(nest 2 'npm publish')" "$MUT_PAY"
-same "$M_CHAIN" deny deny deny "$DF" "$(nest 3 "$DF")" "$MUT_CHAINPAY"
+same "$M_CHAIN" silent deny deny "$DF" "$(nest 3 "$DF")" "$MUT_CHAINPAY"
 
 # Over the limit: refused at every tier, including Off, with an innocuous inner so the
 # control's verdict is plain silence (the bound denied it, nothing else did). The inner

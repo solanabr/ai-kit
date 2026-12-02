@@ -21,11 +21,12 @@
 # RPC URLs never reach the prompt text — only a cluster name, or a bare host for
 # an endpoint that cannot be classified.  Private RPC URLs carry API keys.
 #
-# The --final / program-v4 finalize / authorize --disable / anchor idl
-# erase-authority block is exit 2 at
-# every tier including Off: the matching permission rule
-# `Bash(solana program deploy *--final*)` has the two-wildcard shape that was
-# verified inert, so this hook is the only thing standing in front of them.
+# What cannot be undone is refused at every tier, Off included: --final, program-v4
+# finalize, authorize --disable, anchor idl erase-authority, a burn and a close.  So is a
+# transfer of SOL.  Medium and High refuse them on every cluster, with permission rules for
+# the plain forms.  A rule cannot see the cluster, so Off and Relaxed carry none: there
+# this hook refuses them on mainnet and on a cluster it cannot name, and leaves them alone
+# on devnet, testnet and localnet.
 #
 # stdin: PreToolUse JSON.  Exit 0 = silent, exit 2 = blocked, stdout JSON = ask.
 
@@ -138,18 +139,28 @@ GOW=$(printf '%s' "$GO" | sed 's/\[:space:\]/ /g')
 FACTS=$(printf '%s\n' "$KIT_CMD" | KIT_CWD=$KIT_CWD \
   KIT_VERBS="^$(verbs "$GOW")( |\$)" KIT_CFGSET="^(solana|anchor)$GOW config$GOW set( |\$)" \
   KIT_IRREV=" (--final|--bypass-warning)( |\$)|^solana$GOW program-v4$GOW finalize( |\$)|^spl-token.* authorize .*--disable|idl$GOW erase-authority( |\$)" \
+  KIT_LOST="^(spl-token$GOW (burn|close)|solana$GOW close-vote-account)( |\$)" \
+  KIT_VALUE="^solana$GOW (transfer|pay|withdraw-from-nonce-account|authorize-nonce-account)( |\$)" \
   LC_ALL=C awk -f "$HOOK_DIR/lib-tokenize.awk" -f "$HOOK_DIR/onchain-cluster.awk" 2>/dev/null) || FACTS=
 case "$KIT_LF$FACTS" in *"${KIT_LF}write|"*) ;; *) [ -n "$SEG" ] || exit 0 ;; esac
 
-# ---- irreversible: deny at every tier, no env escape.  The user runs these.
-# `anchor idl erase-authority` sets the IDL authority to none; no instruction gives it back.
-# Read on every statement, and before the help exemption below, so no help word can
-# quiet these: `solana transfer -h; anchor idl erase-authority …` and `solana transfer
-# X 1; solana program deploy --final p.so` each reach this check as two statements.
-if printf '%s\n' "$SEG" | grep -qE -e '--final|--bypass-warning|program-v4 finalize|spl-token[^;&|]* authorize[^;&|]*--disable|idl[^;&|]* erase-authority' ||
-   case "$KIT_LF$FACTS" in *"${KIT_LF}write|hard|"*) ;; *) false ;; esac; then
-  kit_deny "irreversible on-chain action (--final, program close --bypass-warning, program-v4 finalize, authorize --disable or anchor idl erase-authority). If the user wants it, they run it themselves outside Claude."
-fi
+TIER=$(kit_tier)
+HARD="irreversible on-chain action (--final, program close --bypass-warning, program-v4 finalize, authorize --disable or anchor idl erase-authority)"
+
+# ---- irreversible, at Medium and High: deny on every cluster, no env escape.  The user
+# runs these.  `anchor idl erase-authority` sets the IDL authority to none; no instruction
+# gives it back.  Read on every statement, and before the help exemption below, so no help
+# word can quiet these: `solana transfer -h; anchor idl erase-authority …` and `solana
+# transfer X 1; solana program deploy --final p.so` each reach this check as two statements.
+# At Off and Relaxed the cluster decides, below.
+case $TIER in
+  medium | high)
+    if printf '%s\n' "$SEG" | grep -qE -e '--final|--bypass-warning|program-v4 finalize|spl-token[^;&|]* authorize[^;&|]*--disable|idl[^;&|]* erase-authority' ||
+       case "$KIT_LF$FACTS" in *"${KIT_LF}write|hard|"*) ;; *) false ;; esac; then
+      kit_deny "$HARD. If the user wants it, they run it themselves outside Claude."
+    fi
+    ;;
+esac
 
 # ---- a help or version call sends nothing.  clap prints and exits on -h, --help, -V
 # or --version, so `solana -ud transfer --help` is a read.  The exemption is narrow on
@@ -175,18 +186,25 @@ case $KIT_CMD in
     ;;
 esac
 
-TIER=$(kit_tier)
-[ "$TIER" = "off" ] && exit 0
-
 # ---- the cluster of each write.
 #
 # A write goes where its own flags say, else where anchor or the solana CLI finds its
 # default.  The facts are walked in order, with the directory and the default as they stand
-# at each write.  Every cluster a write may reach is a candidate, `source|cluster`, with
-# the cluster empty for one nothing names and `?why` for one this hook cannot tell, and
-# the worst candidate in the command decides.
-CANDS=
-add() { CANDS="$CANDS$KIT_LF|$1"; }
+# at each write.  Every cluster a write may reach is a candidate, `class|source|cluster`,
+# with the cluster empty for one nothing names and `?why` for one this hook cannot tell,
+# and the worst candidate of a class decides for it.  CLASS is the write's: at Medium and
+# High one for all, and below them `lost` for what cannot be undone and `value` for the
+# rest of what a permission rule refuses at Medium and High.
+CANDS= CLASS=
+add() { CANDS="$CANDS$KIT_LF$CLASS|$1"; }
+# class <class> — CLASS for a write of that kind at this tier.
+class() {
+  case $TIER$1 in
+    offhard | relaxedhard | offlost | relaxedlost) CLASS=lost ;;
+    offvalue | relaxedvalue) CLASS=value ;;
+    *) CLASS= ;;
+  esac
+}
 # union <lines> <lines> — U, the lines of both, each once.
 union() {
   U=$1
@@ -370,7 +388,7 @@ WRITES=0
 while IFS= read -r f; do
   kind=${f%%|*}; f=${f#*|}; note=${f%%|*}; v=${f#*|}
   case $kind in
-    write) WRITES=$((WRITES + 1)) ;;
+    write) WRITES=$((WRITES + 1)); class "$note" ;;
     url) add "$note|$v" ;;
     cli) add_cli ;;
     anchor) add_anchor ;;
@@ -409,6 +427,12 @@ DIRS=$SEEN DOUBT=$EVER
 while IFS= read -r s; do
   [ -n "$s" ] || continue
   named= prev= prog= inq=
+  case " $s " in
+    *--final* | *--bypass-warning* | *' program-v4 '*finalize* | *'spl-token'*' authorize'*--disable* | *'idl'*' erase-authority'*) class hard ;;
+    *spl-token*' burn '* | *spl-token*' close '* | *' close-vote-account '*) class lost ;;
+    *solana*' transfer '* | *solana*' pay '* | *' withdraw-from-nonce-account '* | *' authorize-nonce-account '*) class value ;;
+    *) class '' ;;
+  esac
   set -f
   for w in $s; do
     # A word of a comment or of a longer quoted one names nothing, unless it is all there is.
@@ -451,32 +475,68 @@ EOF
 
 # ---- the verdict.  4 mainnet, 3 a cluster nothing above could name, 2 devnet or testnet,
 # 1 localnet.  A command is approved or refused whole, so a devnet deploy beside a mainnet
-# one is a mainnet command.
+# one is a mainnet command.  A word reading that died part way, which does not end in `ok`,
+# leaves clusters nobody read.
+case "$KIT_LF$FACTS" in
+  *"${KIT_LF}ok") ;;
+  *) for CLASS in lost value ''; do case "$CANDS" in *"$KIT_LF$CLASS|"*) add '|?' ;; esac; done ;;
+esac
 JUDGED=$(printf '%s\n' "$CANDS" | KIT_JUDGE=1 LC_ALL=C awk -f "$HOOK_DIR/lib-tokenize.awk" -f "$HOOK_DIR/onchain-cluster.awk" 2>/dev/null) || JUDGED=
-WORST=${JUDGED#|}; SRC=${WORST#*|}; WORST=${WORST%%|*}; NAME=${SRC#*|}; SRC=${SRC%%|*}
-# No verdict, or a word reading that died part way, is a cluster nobody read.
-case $WORST in [1-4]) ;; *) WORST=3 SRC= NAME='?' ;; esac
-case "$KIT_LF$FACTS" in *"${KIT_LF}ok") ;; *) [ "$WORST" -ge 3 ] || WORST=3 SRC= NAME='?' ;; esac
-
-case $WORST in
-  4) WMSG="MAINNET (from $SRC): spends real SOL or changes a live program. Approve only if the user asked for mainnet." ;;
-  3)
-    case $NAME in
-      '') WMSG="On-chain write to an unknown cluster (no --url, -C config, Anchor.toml or solana config found). Check the target before approving." ;;
-      '?home') why="this command sets HOME, so the solana CLI reads another config. Name the cluster with --url." ;;
-      '?dir') why="this command changes to a directory this hook cannot follow. Name the cluster with --url or --provider.cluster." ;;
-      '?file') why="this command also writes the file that names it. Run the write on its own, or name the cluster with --url or --provider.cluster." ;;
-      '?args') why="its arguments come from \"\$@\". Run the write on its own, with its arguments." ;;
-      '?url') why="its name is not spelled out. Write the cluster or its URL in the command." ;;
-      '?') why="this hook could not read the command in full. Run the write on its own." ;;
-      *) WMSG="On-chain write to the RPC host $NAME (from $SRC). That host is not a known Solana cluster endpoint, so it may well be mainnet — check before approving." ;;
+# worst <class> — LEVEL and WMSG for it: 0 when the command has no such write.
+worst() {
+  LEVEL=0 SRC= NAME= why=
+  case "$CANDS" in *"$KIT_LF$1|"*) LEVEL=3 NAME='?' ;; esac
+  while IFS= read -r _l; do
+    case $_l in
+      "$1|"[1-4]"|"*) _l=${_l#*|}; LEVEL=${_l%%|*}; _l=${_l#*|}; SRC=${_l%%|*}; NAME=${_l#*|} ;;
     esac
-    [ -z "${why-}" ] || WMSG="On-chain write to a cluster this hook cannot tell${SRC:+ (from $SRC)}: $why It may well be mainnet."
+  done <<LINES
+$JUDGED
+LINES
+  case $LEVEL in
+    4)
+      WMSG="MAINNET (from $SRC): spends real SOL or changes a live program. Approve only if the user asked for mainnet."
+      WHERE="on MAINNET (from $SRC)."
+      ;;
+    3)
+      WHERE="on a cluster that may be mainnet${SRC:+ (from $SRC)}. On devnet, testnet or localnet it runs: name the cluster in the command."
+      case $NAME in
+        '') WMSG="On-chain write to an unknown cluster (no --url, -C config, Anchor.toml or solana config found). Check the target before approving." ;;
+        '?home') why="this command sets HOME, so the solana CLI reads another config. Name the cluster with --url." ;;
+        '?dir') why="this command changes to a directory this hook cannot follow. Name the cluster with --url or --provider.cluster." ;;
+        '?file') why="this command also writes the file that names it. Run the write on its own, or name the cluster with --url or --provider.cluster." ;;
+        '?args') why="its arguments come from \"\$@\". Run the write on its own, with its arguments." ;;
+        '?url') why="its name is not spelled out. Write the cluster or its URL in the command." ;;
+        '?') why="this hook could not read the command in full. Run the write on its own." ;;
+        *) WMSG="On-chain write to the RPC host $NAME (from $SRC). That host is not a known Solana cluster endpoint, so it may well be mainnet — check before approving." ;;
+      esac
+      if [ -n "$why" ]; then
+        WMSG="On-chain write to a cluster this hook cannot tell${SRC:+ (from $SRC)}: $why It may well be mainnet."
+        WHERE="on a cluster this hook cannot tell${SRC:+ (from $SRC)}: $why"
+      fi
+      ;;
+    *) WMSG="On-chain write to $NAME (from $SRC)." ;;
+  esac
+}
+
+# Off and Relaxed: what cannot be undone is refused on mainnet, and where the cluster is
+# not known, with no env escape.  So is a transfer of SOL, except in a headless run that
+# sets CONFIRM_MAINNET=1, as other mainnet writes are.  On a test cluster neither is a matter
+# for this hook.
+case $TIER in
+  off | relaxed)
+    worst lost
+    [ "$LEVEL" -lt 3 ] ||
+      kit_deny "$HARD, burn or close $WHERE If the user wants it, they run it themselves outside Claude."
+    worst value
+    [ "$LEVEL" -lt 3 ] || { kit_known_headless && kit_confirmed mainnet; } ||
+      kit_deny "transfer of SOL, or of a nonce account's funds or authority, $WHERE If the user wants it, they run it themselves outside Claude."
+    [ "$TIER" = "relaxed" ] || exit 0
     ;;
-  *) WMSG="On-chain write to $NAME (from $SRC)." ;;
 esac
 
-case $WORST in
+worst ''
+case $LEVEL in
   4)
     if [ "$TIER" = "high" ]; then
       kit_deny "$WMSG At the High firewall tier mainnet writes are denied; drop to Medium or run it yourself."
