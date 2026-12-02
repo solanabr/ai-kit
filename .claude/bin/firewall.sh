@@ -2079,10 +2079,11 @@ def plan(tier):
     # Read() deny projects into the sandbox's denyRead, and allowRead cannot carve the
     # toolchain back out. A sandboxed anchor refused target/deploy/<name>-keypair.json
     # does not just fail: anchor-cli 1.2.0 writes a fresh keypair over the file before
-    # it fails (keys list, keys sync and deploy, reproduced on 2026-12-02), so the
+    # it fails (keys list, keys sync, build and deploy, reproduced on 2026-12-02), so the
     # program's address goes with it. The agent's reads are refused above the sandbox
     # instead: DENY_SECRET_READS_VIA_BASH refuses `cat` of one at every tier, and
-    # safe-ai-skill refuses the Read tool and the commands that print one.
+    # safe-ai-skill refuses the Read tool and the commands that print one. A rule like it
+    # that the user wrote is theirs, so keypair_denies() names it and leaves it in place.
 
     return lists, scalars
 
@@ -2468,6 +2469,121 @@ def report(label, entries, cap=8):
         print("      %s ... and %d more" % (label, len(entries) - len(shown)))
 
 
+KEYPAIR_WARNING = (
+    "%s in %s keeps sandboxed commands from reading target/deploy/*-keypair.json. Refused "
+    "that read, anchor build, keys and deploy write a new keypair over the file, so the "
+    "program id changes. No kit tier writes this rule: remove it. The kit still denies `cat` "
+    "of a keypair, and safe-ai-skill the agent's other reads."
+)
+
+
+def glob_re(glob):
+    """A gitignore glob as a regex: `*` and `?` stay in one path segment, `**` crosses them."""
+    out = []
+    i = 0
+    while i < len(glob):
+        if glob.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif glob.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif glob[i] in "*?":
+            out.append("[^/]*" if glob[i] == "*" else "[^/]")
+            i += 1
+        else:
+            out.append(re.escape(glob[i]))
+            i += 1
+    return "".join(out)
+
+
+def read_deny_path(entry, rule, home, source):
+    """The absolute glob behind a Read() rule's path or a sandbox path, as Claude Code's
+    docs resolve each: `//` is absolute, and `/` is too in a sandbox path, but the settings
+    source's own directory in a rule. A relative rule is read from the working directory,
+    at any depth when it is a bare name or one directory and `/**`; a relative sandbox path
+    from the source's directory."""
+    if entry == "~" or entry.startswith("~/"):
+        path = home + entry[1:]
+    elif entry.startswith("//") or (entry.startswith("/") and not rule):
+        path = "/" + entry.lstrip("/")
+    elif entry.startswith("/"):
+        path = source + entry
+    else:
+        entry = entry[2:] if entry.startswith("./") else entry
+        if not rule:
+            path = os.path.join(source, "" if entry == "." else entry)
+        elif re.match(r"^[^/]+(/(\*\*)?)?$", entry):
+            path = TARGET + "/**/" + entry
+        else:
+            path = os.path.join(TARGET, entry)
+    # `dir`, `dir/` and `dir/**` all cover everything in dir.
+    return re.sub(r"(/\*\*)?/*$", "", path) or "/"
+
+
+def keypair_denies(project):
+    """[(entry, file)] for each read deny the sandbox enforces on the project's program
+    keypairs, target/deploy/<name>-keypair.json. No tier writes one (see the end of
+    plan()), so each is the user's own, and is named rather than removed."""
+    home = os.path.expanduser("~")
+    user_dir = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(home, ".claude")
+
+    def quiet(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def section(data, *keys):
+        for key in keys:
+            data = data.get(key) if isinstance(data, dict) else None
+        return data
+
+    def strings(value):
+        return [e for e in value if isinstance(e, str)] if isinstance(value, list) else []
+
+    local = CONFIG + "/settings.local.json"
+    sources = [(local, quiet(os.path.join(TARGET, local)), TARGET), (SETTINGS_REL, project, TARGET)]
+    user = os.path.join(user_dir, "settings.json")
+    if os.path.realpath(user) != os.path.realpath(SETTINGS):
+        sources.append(("~/.claude/settings.json", quiet(user), user_dir))
+
+    # Highest-precedence source first. With the sandbox off, a deny reaches no process.
+    states = [section(data, "sandbox", "enabled") for _, data, _ in sources]
+    if not next((s for s in states if s is not None), False):
+        return []
+
+    deploy = os.path.join(TARGET, "target", "deploy")
+    try:
+        names = [n for n in os.listdir(deploy) if n.endswith("-keypair.json")]
+    except OSError:
+        names = []
+    keypairs = [os.path.join(deploy, n) for n in ["program-keypair.json"] + names]
+
+    opened = [read_deny_path(e, False, home, base) for _, data, base in sources
+              for e in strings(section(data, "sandbox", "filesystem", "allowRead"))]
+    found = []
+    for name, data, base in sources:
+        denies = [(r, read_deny_path(r[5:-1], True, home, base))
+                  for r in strings(section(data, "permissions", "deny"))
+                  if r.startswith("Read(") and r.endswith(")") and not r.startswith("Read(!")]
+        denies += [(e, read_deny_path(e, False, home, base))
+                   for e in strings(section(data, "sandbox", "filesystem", "denyRead"))]
+        for entry, path in denies:
+            covers = re.compile(glob_re(path.rstrip("/")) + r"(?:/.*)?\Z")
+            hit = [k for k in keypairs if covers.match(k)]
+            # The narrower path wins: an allowRead under a denied directory re-opens what it
+            # covers. A wildcard deny holds inside a wider allow.
+            if not re.search(r"[*?]", path):
+                under = [a for a in opened if a.startswith(path.rstrip("/") + "/")]
+                hit = [k for k in hit if not any(k.startswith(a + "/") or k == a for a in under)]
+            if hit:
+                found.append((entry, name))
+    return found
+
+
 # ---------------------------------------------------------------- main
 
 settings = load(SETTINGS)
@@ -2512,6 +2628,8 @@ if MODE == "show":
     if "maintainer" in (declared, enforced_tier):
         print("WARNING       : maintainer tier — guard hooks editable and `claude mcp add` "
               "allowed. Only for working on the kit itself; never commit it as the default.")
+    for found in keypair_denies(settings):
+        print("WARNING       : " + KEYPAIR_WARNING % found)
     raise SystemExit(0)
 
 tier = TIER_ARG or declared or "relaxed"
@@ -2682,6 +2800,8 @@ if (first_apply and foreign_kept) or reclaimed:
           "which the generator never touches." % CONFIG)
 if not changed:
     print("  already in sync — no rule changes")
+for found in keypair_denies(settings):
+    print("  WARNING: " + KEYPAIR_WARNING % found)
 
 if DRY:
     print("  dry run: %s and %s were not written" % (SETTINGS_REL, SECURITY_REL))

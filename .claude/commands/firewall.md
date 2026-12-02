@@ -13,12 +13,12 @@ Show or change the agentic firewall tier. `off`, `relaxed` (default), `medium`, 
 bash .claude/bin/firewall.sh show
 ```
 
-Report the declared tier, the enforced tier, whether they agree, and the recorded rule count. Read the count from the script rather than tallying `settings.json` by hand: `enforced.ruleIds` records every list a tier generates, in `sandbox` as well as in `permissions`, and counting one half reports the other half as missing — on this repo, tallying `permissions` alone sees 439 of the 607 recorded rules and calls the other 168 absent. `absent` above zero is the real signal that the file lost rules the last apply wrote; the script names the fix. For local overrides, the sandbox state and the plugin case, run `/doctor` (check 9).
+Report the declared tier, the enforced tier, whether they agree, and the recorded rule count. Read the count from the script rather than tallying `settings.json` by hand: `enforced.ruleIds` records every list a tier generates, in `sandbox` as well as in `permissions`, and counting one half reports the other half as missing — on this repo, tallying `permissions` alone sees 439 of the 607 recorded rules and calls the other 168 absent. `absent` above zero is the real signal that the file lost rules the last apply wrote; the script names the fix. Pass on any `WARNING` line as it is. For local overrides, the sandbox state and the plugin case, run `/doctor` (check 9).
 
 ## Switch — `/firewall <tier>`
 
 1. `bash .claude/bin/firewall.sh apply <tier>` — it records the tier in `.claude/security.json` and replaces the generated `permissions` + `sandbox` block in `.claude/settings.json` wholesale. Write neither file yourself: safe-ai-skill asks before code that edits the kit's security config, and at `high` the kit denies the agent's Edit on it.
-2. Report the script's change list (rules added, rules removed) and any `note:` lines, and tell the user to restart Claude Code.
+2. Report the script's change list (rules added, rules removed) and any `note:` or `WARNING:` lines, and tell the user to restart Claude Code.
 
 ## Guardrails
 

@@ -1135,6 +1135,16 @@ PY
     fi
   fi
 
+  # A read deny over target/deploy/*-keypair.json makes a sandboxed anchor overwrite the
+  # program keypair. No tier writes one, so one that is there is the user's: firewall.sh
+  # names it, and nothing here removes it. CHANGES is a printf format, so escape the rule.
+  if [ -f "$FW_SH" ]; then
+    KP_WARN="$(bash "$FW_SH" show 2>/dev/null \
+      | sed -n 's/^WARNING  *: \(.* keeps sandboxed commands from reading .*-keypair\.json.*\)$/\1/p' \
+      | sed 's/\\/\\\\/g; s/%/%%/g; s/^/  [notice] /')" || KP_WARN=""
+    [ -z "$KP_WARN" ] || CHANGES="$CHANGES$KP_WARN\n"
+  fi
+
   # ── Kit hooks: the enforcement an existing install could not otherwise get ──
   #
   # install.sh copies settings.json only when absent, and nothing above rewrites the

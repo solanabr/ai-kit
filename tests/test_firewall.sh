@@ -1699,6 +1699,167 @@ assert_eq "high" "$(kt "$(python3 -c 'import json,sys; d=json.load(open(sys.argv
 assert_eq "relaxed" "$(kt '{"enforced":{"tier":"high"}}')" \
   "no top-level tier: the default relaxed, not the record"
 
+# ── program keypairs: readable to every sandboxed process, at every tier ─────
+# A read deny the sandbox enforces on target/deploy/<name>-keypair.json costs the file:
+# anchor-cli 1.1.2 and 1.2.0, refused the read, wrote a new keypair over it and exited 1,
+# so the program id changed. A Read() deny reaches the sandbox too. So no tier may emit
+# either form over that directory. This matcher is the test's own, and wider than Claude
+# Code's: here `*` crosses a slash, and an entry that covers any parent covers the file.
+echo "[program keypairs: no tier hides them from the sandbox]"
+cat > "$WORK/keypair_probe.py" <<'PY'
+import fnmatch, json, os, sys
+root, home = "/Users/me/dev/proj", "/Users/me"
+target = root + "/target/deploy/vault_program-keypair.json"
+cover = [target]
+while os.path.dirname(cover[-1]) != cover[-1]:
+    cover.append(os.path.dirname(cover[-1]))
+
+def forms(path, rule):
+    if path.startswith("~"):
+        path = home + path[1:]
+    elif path.startswith("//"):
+        path = path[1:]
+    elif path.startswith("/"):
+        path = root + path if rule else path
+    else:
+        path = path[2:] if path.startswith("./") else path
+        yield (root + "/**/" + path).rstrip("/")
+        path = root + "/" + path
+    yield path.rstrip("/").rstrip("*").rstrip("/") or "/"
+    yield path.rstrip("/")
+
+def covers(path, rule):
+    for form in forms(path, rule):
+        for p in {form, form.replace("**/", "")}:
+            if any(fnmatch.fnmatchcase(c, p) for c in cover):
+                return True
+    return False
+
+d = json.load(open(sys.argv[1]))
+fs = (d.get("sandbox") or {}).get("filesystem") or {}
+bad = [r for r in (d.get("permissions") or {}).get("deny") or []
+       if r.startswith("Read(") and covers(r[5:-1], True)]
+for e in fs.get("denyRead") or []:
+    # High denies all of ~/ and re-opens the project: the narrower path wins.
+    if e == "~/" and "." in (fs.get("allowRead") or []):
+        continue
+    if covers(e, False):
+        bad.append("denyRead " + e)
+print(" ".join(bad) or "none")
+PY
+# Planted controls: the probe has to see the forms that did the damage.
+for planted in '{"permissions":{"deny":["Read(**/*-keypair.json)"]}}' \
+               '{"permissions":{"deny":["Read(target/**)"]}}' \
+               '{"sandbox":{"filesystem":{"denyRead":["./target/deploy"]}}}' \
+               '{"sandbox":{"filesystem":{"denyRead":["~/"],"allowRead":["~/other"]}}}'; do
+  printf '%s\n' "$planted" > "$WORK/planted.json"
+  TOTAL=$((TOTAL + 1))
+  if [ "$(python3 "$WORK/keypair_probe.py" "$WORK/planted.json" 2>/dev/null || echo none)" != none ]; then
+    echo "  PASS: control: the probe catches $planted"; PASS=$((PASS + 1))
+  else
+    echo "  FAIL: control: the probe misses $planted"; FAIL=$((FAIL + 1))
+  fi
+done
+for t in $TIERS maintainer; do
+  assert_eq "none" "$(python3 "$WORK/keypair_probe.py" "$WORK/gen.$t.json" 2>&1)" \
+    "$t: no Read() deny or sandbox denyRead covers target/deploy/*-keypair.json"
+done
+
+# A rule the user wrote is theirs, so show and apply name it and leave it in place.
+echo "[program keypairs: a user's own rule is named, not removed]"
+KPH="$WORK/kp-home"; mkdir -p "$KPH/.claude"
+fw relaxed
+cp "$WORK/proj/.claude/settings.json" "$WORK/kp-base.json"
+cat > "$WORK/kp_add.py" <<'PY'
+import json, os, sys
+where, kind, entry, proj, home = sys.argv[1:6]
+path = {"project": proj + "/.claude/settings.json",
+        "local": proj + "/.claude/settings.local.json",
+        "user": home + "/.claude/settings.json"}[where]
+d = json.load(open(path)) if os.path.exists(path) else {}
+if kind == "permissions":
+    d.setdefault("permissions", {}).setdefault("deny", []).append(entry)
+else:
+    d.setdefault("sandbox", {}).setdefault("filesystem", {}).setdefault("denyRead", []).append(entry)
+json.dump(d, open(path, "w"), indent=2)
+PY
+# kp_fw <firewall.sh args...>: run it with the fixture's home, so the machine's own
+# ~/.claude/settings.json never decides a result here.
+kp_fw() {
+  (cd "$WORK/proj" && env -u CLAUDE_CONFIG_DIR HOME="$KPH" bash .claude/bin/firewall.sh "$@" 2>&1) || true
+}
+# kp <where> <permissions|sandbox> <entry> [tier] -> show's keypair warning, or "none".
+# <where> is the file that holds the entry: project, local or user.
+kp() {
+  cp "$WORK/kp-base.json" "$WORK/proj/.claude/settings.json"
+  rm -f "$WORK/proj/.claude/settings.local.json" "$KPH/.claude/settings.json"
+  kp_fw apply "${4:-relaxed}" > /dev/null
+  python3 "$WORK/kp_add.py" "$1" "$2" "$3" "$WORK/proj" "$KPH"
+  kp_fw show | grep 'keypair\.json' || echo none
+}
+PROJ_REAL="$(cd "$WORK/proj" && pwd)"
+while IFS='|' read -r where kind entry; do
+  [ -n "$where" ] || continue
+  assert_contains "$(kp "$where" "$kind" "$entry")" "$entry in " "show names $entry in the $where settings"
+done <<EOF
+project|permissions|Read(**/*-keypair.json)
+project|permissions|Read(*-keypair.json)
+project|permissions|Read(./target/deploy/*)
+project|permissions|Read(/target/**)
+project|permissions|Read(target/)
+project|permissions|Read(//**/target/deploy/**)
+project|permissions|Read(/$PROJ_REAL/target/deploy/*.json)
+project|sandbox|./target/deploy
+project|sandbox|**/*-keypair.json
+project|sandbox|$PROJ_REAL/target
+local|permissions|Read(**/*-keypair.json)
+user|permissions|Read(**/*-keypair.json)
+user|sandbox|$PROJ_REAL/**/*-keypair.json
+EOF
+while IFS='|' read -r where kind entry; do
+  [ -n "$where" ] || continue
+  assert_eq "none" "$(kp "$where" "$kind" "$entry")" "show says nothing about $entry in the $where settings"
+done <<EOF
+project|permissions|Read(~/.config/solana/*.json)
+project|permissions|Read(./secrets/*-keypair.json)
+project|permissions|Read(/keys/**)
+project|permissions|Read(!**/*-keypair.json)
+project|permissions|Edit(**/*-keypair.json)
+project|permissions|Bash(cat *-keypair.json)
+project|sandbox|./target/deployments
+project|sandbox|~/keys
+user|permissions|Read(/target/**)
+user|sandbox|./target/deploy
+EOF
+assert_contains "$(kp project permissions 'Read(**/*-keypair.json)')" " in .claude/settings.json" "the warning names the file"
+assert_contains "$(kp local permissions 'Read(**/*-keypair.json)')" " in .claude/settings.local.json" "...the local one too"
+assert_contains "$(kp user permissions 'Read(**/*-keypair.json)')" " in ~/.claude/settings.json" "...and the user's"
+assert_eq "none" "$(kp project permissions 'Read(**/*-keypair.json)' off)" \
+  "with the sandbox off the rule reaches no process, so show says nothing"
+assert_contains "$(kp project permissions 'Read(**/*-keypair.json)' high)" "Read(**/*-keypair.json) in " \
+  "High, whose own ~/ fence re-opens the project: the user's rule is still named"
+assert_eq "none" "$(kp project sandbox '~/.config/solana' high)" "...and the fence itself is not"
+# A denyRead over a parent directory with a narrower allowRead under it hides nothing.
+assert_contains "$(kp user sandbox "$(dirname "$PROJ_REAL")")" "$(dirname "$PROJ_REAL") in " \
+  "a parent directory denied with nothing re-opening the project is named"
+python3 -c "
+import json
+p = '$KPH/.claude/settings.json'
+d = json.load(open(p)); d['sandbox']['filesystem']['allowRead'] = ['$PROJ_REAL']
+json.dump(d, open(p, 'w'))"
+assert_eq "none" "$(kp_fw show | grep 'keypair\.json' || echo none)" \
+  "...and with the project re-opened by a narrower allowRead it is not"
+# apply says it as well, and keeps the rule: only the user may drop it.
+kp project permissions 'Read(**/*-keypair.json)' > /dev/null
+assert_contains "$(kp_fw apply medium)" "WARNING: Read(**/*-keypair.json) in .claude/settings.json" "apply warns about it"
+assert_file_contains "$WORK/proj/.claude/settings.json" 'Read(**/*-keypair.json)' "...and leaves it in settings.json"
+# A settings.json this cannot parse is the user's to fix; show must not die on it.
+printf '{not json' > "$KPH/.claude/settings.json"
+assert_contains "$(kp_fw show)" "declared tier : medium" "an unreadable user settings.json does not stop show"
+rm -f "$WORK/proj/.claude/settings.local.json" "$KPH/.claude/settings.json"
+cp "$WORK/kp-base.json" "$WORK/proj/.claude/settings.json"
+fw relaxed
+
 # ── rule set 10: Relaxed stops getting in the way, with no routed-around loss ──
 # dm <tier> <cmd> -> "yes" if some Bash deny stops it, else "no".
 dm() { [ "$(python3 "$WORK/gap_probe.py" --deny-matches "$WORK/gen.$1.json" "$2" 2>&1)" != none ] && echo yes || echo no; }
