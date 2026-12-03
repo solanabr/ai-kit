@@ -18,13 +18,13 @@ A plugin's `plugin.json` `settings` object honors only `agent` and `subagentStat
 
 **What still holds**
 
-- **The kit's two guards.** On mainnet, and on a cluster it cannot identify, the on-chain guard refuses the irreversible set and a transfer of SOL; it asks before other on-chain writes; the egress guard refuses a recursive `rm` aimed at a root, home or project directory, `kill -1` and killing a peer agent by name, and gates publishing, secrets sent to the network, `git config` keys that run a program, and `git -c`.
+- **The kit's two guards.** On mainnet, and on a cluster it cannot identify, the on-chain guard refuses the irreversible set and a transfer of SOL, and asks before any other write; the egress guard refuses a recursive `rm` aimed at a root, home or project directory, `kill -1` and killing a peer agent by name, and gates publishing, secrets sent to the network, `git config` keys that run a program, and `git -c`.
 - **safe-ai-skill**, which the plugin installs as a dependency: among its gates, a nested `claude` with a policy-weakening flag behind a package runner or named by path, the Read and Grep tools on `gh`'s host file, and the commands inside a `sh -c` or `bash -c` string. In a plugin install it is the only layer for those.
 
 **What is missing**
 
 - **Every permission rule**, so every deny the full install relies on: the git transport overrides, `gh issue delete`, `gh repo delete`, the `git config alias.<name>` deny, `git --config-env`, `git reflog delete` and `drop`, the `git -C` destructive twins, `claude mcp add`, `claude setup-token`, the `rm` rule over the files inside `.git`, and High's fence over `.git/config` and `.git/hooks/`.
-- **The tier.** Tier-varying gates read `.claude/security.json`, which a plugin install lacks, so they act as at Relaxed: a publish asks, while force push, `gh pr merge`, High's history-rewrite prompt and a write to a local validator stay silent.
+- **The tier.** Tier-varying gates read `.claude/security.json`, which a plugin install lacks, so they act as at Relaxed: a publish asks, while force push, `gh pr merge`, High's history-rewrite prompt and a write to devnet, testnet or a local validator stay silent.
 - **The MCP tool-name denies.** The hooks still pattern-check `context-mode`'s payloads, but Medium and High's denies on its executors need a permissions block, Playwright's `browser_run_code_unsafe`, `browser_network_request` and `browser_evaluate` are ungated at every tier, and the MCP egress check finds no domain list in `settings.json`, so it stays silent.
 
 **A git-gate inversion to know about.** Two egress-guard passes fire only on the *prefixed* spelling, a destructive subcommand or `--config-env` behind another git-level option, because in a full install a deny rule already covers the plain spelling. In a plugin install that rule is absent, so `git --no-pager clean -fd` and `git -P --config-env=core.pager=X log` are blocked while plain `git clean -fd` and `git --config-env=core.pager=X log` are not. `git -c` does not invert: the hook is its whole gate, so plain `git -c core.pager=x log` is blocked too. Destructive git is broadly open in a plugin install either way; don't read one denial as cover for the other.
@@ -35,7 +35,7 @@ Grok reads Claude Code's `.claude/settings.json` for hooks and maps Claude's too
 
 - **Trust the folder first** (`/hooks-trust` or `grok --trust`), or it loads no project instructions and no project skills.
 - **Hooks are fail-open.** Grok sends camelCase JSON (`toolInput`) where Claude Code sends `tool_input`. The kit's hooks read both, so the mainnet and egress gates fire under Grok, but a hook that errors or prints malformed output permits rather than blocks.
-- **The tier resolves.** A default install ships `.claude/security.json`, so the tier-varying hook gates (publish, force push, `gh pr merge`, High's history-rewrite prompt, the local-validator prompt) use the right tier, unlike a plugin install.
+- **The tier resolves.** A default install ships `.claude/security.json`, so the tier-varying hook gates (publish, force push, `gh pr merge`, High's history-rewrite prompt, the prompt on devnet, testnet and a local validator) use the right tier, unlike a plugin install.
 - **The instruction file must not be gitignored.** Grok skips an instruction file that `.gitignore` lists, so neither install mode puts `CLAUDE.md` or `AGENTS.md` in the kit's ignore block, and `/update` takes it out of the block an older install wrote. Skills load either way. CI checks this against a pinned Grok.
 - **Check what it loaded:** `grok inspect` (add `--json`) prints the instruction files, skills, hooks and MCP servers it resolved, without starting a session. In an untrusted folder it reports nothing and still exits 0, so check the `Project trusted` line first.
 - **Under `--agents`, Grok gets no hooks:** it reads them only from `.claude/settings.json`, and an `--agents` install writes none.

@@ -234,8 +234,8 @@ On mainnet every tier refuses a transfer of SOL and the irreversible on-chain co
 | Tier | Use it for | Reads blocked | On-chain and destructive |
 |------|------------|---------------|--------------------------|
 | **Off** | A container or throwaway VM | Only keys and credential stores, through the Read tool; no sandbox | Only the every-tier refusals, such as `--final` on mainnet; safe-ai-skill still asks on mainnet |
-| **Relaxed** (default) | Local development | SSH and GPG keys, the default wallet, cloud and registry tokens, browser profiles, shell history. The project's `.env` stays readable | Every on-chain write asks (a local validator excepted); `kill -1` refused |
-| **Medium** | Reading code you did not write | Relaxed's, plus all wallet files, session transcripts, and `gh` and cloud CLI credentials | As Relaxed, plus transfers of SOL and irreversible commands refused on every cluster, and `gh api`, `kill -9`, `docker system prune` and publishing denied |
+| **Relaxed** (default) | Local development | SSH and GPG keys, the default wallet, cloud and registry tokens, browser profiles, shell history. The project's `.env` stays readable | On-chain writes ask on mainnet, and run on devnet, testnet and a local validator; `kill -1` refused |
+| **Medium** | Reading code you did not write | Relaxed's, plus all wallet files, session transcripts, and `gh` and cloud CLI credentials | Every on-chain write asks, and transfers of SOL and irreversible commands are refused on every cluster. `gh api`, `kill -9`, `docker system prune` and publishing denied |
 | **High** | A repo you distrust, or a machine with production credentials | Everything outside the working directory and toolchain, and `.env` | As Medium, plus mainnet writes, force push and `gh pr merge` denied; `git rebase` asks |
 | **Maintainer** | This kit's own repository, nothing else | As Relaxed | As Relaxed: `--final` refused on mainnet, where other writes ask |
 

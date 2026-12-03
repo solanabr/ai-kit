@@ -94,14 +94,30 @@ for C in "${ATTACKER[@]}"; do
   want relaxed ask "an external host is possibly-mainnet, not localnet" "$C"
 done
 
-# ── the rest of the matrix is unchanged by this item ────────────────────────
-# A mainnet write still gates (ask below High, deny at High); devnet/testnet still
-# ask; the irreversible set still denies. Spot-checks so a localnet change that
-# leaked into these shows here.
-echo "[the rest of the on-chain matrix is untouched]"
+# ── devnet and testnet: nothing to approve at Off and Relaxed ───────────────
+# A write there spends test SOL, so it is day-to-day work like one on a local validator:
+# silent at Off and Relaxed, asked about at Medium and High. Only an exact moniker or host
+# counts as one ([#307] below), and a write beside it on mainnet still decides.
+echo "[an identified devnet or testnet: silent at Off and Relaxed, asked about at Medium and High]"
+TESTCLUSTER=(
+  "anchor deploy --provider.cluster devnet"
+  "anchor upgrade target/deploy/p.so --program-id PID --provider.cluster devnet"
+  "solana program deploy target/deploy/p.so -u devnet"
+  "solana program deploy --buffer buf.json --program-id PID -ud"
+  "solana program write-buffer target/deploy/p.so --url https://api.devnet.solana.com"
+  "solana program set-upgrade-authority PID --new-upgrade-authority NEW -ut"
+  "solana program close --buffers --url https://devnet.helius-rpc.com/?api-key=k"
+  "spl-token transfer MINT 1 RECIP --url https://api.testnet.solana.com"
+  "spl-token authorize MINT mint NEW --url devnet"
+)
+for C in "${TESTCLUSTER[@]}"; do
+  for T in off relaxed; do want "$T" silent "a test cluster is day-to-day work" "$C"; done
+  for T in medium high; do want "$T" ask "and these two tiers still ask" "$C"; done
+done
+# ── the rest of the matrix: mainnet gates, and the irreversible set by its cluster ──
+echo "[the rest of the on-chain matrix]"
 want relaxed ask  "mainnet asks at Relaxed"       "solana program deploy --url https://api.mainnet-beta.solana.com p.so"
 want high    deny "mainnet denied at High"        "solana program deploy --url https://api.mainnet-beta.solana.com p.so"
-want relaxed ask  "devnet asks"                   "solana program deploy --url https://api.devnet.solana.com p.so"
 want relaxed silent "--final on a local validator is the user's own" "solana program deploy --url http://localhost:8899 --final p.so"
 want medium  deny "and Medium refuses it on every cluster" "solana program deploy --url http://localhost:8899 --final p.so"
 
@@ -141,7 +157,7 @@ for C in "${KNOWN[@]}"; do
 done
 for C in "solana program deploy --url https://api.devnet.solana.com p.so" \
          "solana program deploy --url https://api.testnet.solana.com p.so"; do
-  want relaxed ask "a known cluster still asks interactively" "$C"
+  want medium ask "a known cluster still asks interactively from Medium" "$C"
 done
 UNKNOWN=(
   "anchor deploy --provider.cluster https://rpc.mycorp.io"
@@ -231,8 +247,11 @@ for C in "${MULTI_UNKNOWN[@]}"; do
     assert_eq deny "$(hverdict "$GUARD" "$T" "$C")" "[$T] headless: the unidentified write is not hidden by the devnet one :: $C"
   done
 done
-# A known write beside a silent local one still asks; two known ones stay quiet headless.
-want relaxed ask "a devnet write beside a Relaxed-silent local one still asks" \
+# Two known writes: silent at Relaxed, and from Medium the prompt names the devnet one. They
+# stay quiet headless.
+want relaxed silent "a devnet write beside a local one" \
+  "solana program deploy -ul a.so; solana program deploy -ud b.so"
+want medium ask "a devnet write beside a local one still asks" \
   "solana program deploy -ul a.so; solana program deploy -ud b.so"
 assert_eq silent "$(hverdict "$GUARD" relaxed "solana program deploy -ud a.so; solana program deploy -ut b.so")" \
   "[relaxed] headless: two known non-mainnet writes stay quiet"
@@ -306,8 +325,9 @@ rm -rf "$M"
 
 # Backticks are read exactly as on main: an ordinary character, so a substitution's
 # text is part of the words around it. Each verdict below is main's, measured side by
-# side against main's hook (relaxed / relaxed headless / high / high headless), except
-# the one marked: there the repeated-flag rule above reads a second cluster flag main
+# side against main's hook (relaxed / relaxed headless / high / high headless), with two
+# exceptions. What reaches devnet is silent at Relaxed, where main asked or refused. And in
+# the one marked, the repeated-flag rule above reads a second cluster flag main
 # ignored, which is stricter. In the matched text a backtick substitution is no statement
 # start; the word reading takes it out of the words around it and reads it as the command
 # it is, so `` echo `solana program deploy b.so -um` `` meets the gate.
@@ -319,9 +339,9 @@ bt() {
 }
 # What cannot be undone is refused on every cluster at High, and on mainnet at Relaxed,
 # where the default of this section, devnet, is the user's own.
-bt ask/silent/deny/deny 'solana program deploy `echo --final` p.so'
+bt silent/silent/deny/deny 'solana program deploy `echo --final` p.so'
 bt deny/deny/deny/deny 'solana program deploy `echo --final` p.so -um'
-bt ask/silent/deny/deny 'spl-token authorize mint `echo mint` `echo --disable`'
+bt silent/silent/deny/deny 'spl-token authorize mint `echo mint` `echo --disable`'
 bt deny/deny/deny/deny 'spl-token authorize mint `echo mint` `echo --disable` -um'
 bt silent/silent/deny/deny 'solana program deploy -ud p.so `echo` --final'
 bt silent/silent/deny/deny 'spl-token authorize MINT mint `echo x` --disable'
@@ -331,7 +351,7 @@ bt ask/deny/deny/deny 'anchor deploy `echo --provider.cluster mainnet`'
 bt ask/deny/deny/deny 'solana program deploy p.so --program-id `solana address -k k.json` -um'
 bt deny/deny/deny/deny 'solana transfer --with-memo "release `date +%F`" RCPT 1 -um'
 bt deny/deny/deny/deny "solana transfer --with-memo 'release \`date +%F\`' RCPT 1 -um"
-bt ask/silent/ask/silent 'solana program deploy -ud p.so --program-id `solana address -k k.json`'
+bt silent/silent/ask/silent 'solana program deploy -ud p.so --program-id `solana address -k k.json`'
 # Stricter than main (main: ask/silent/ask/silent): every cluster flag counts, and the
 # second one here, printed by the substitution, is mainnet.
 bt ask/deny/deny/deny 'solana program deploy -ud p.so `echo --url mainnet-beta`'
@@ -671,7 +691,7 @@ assert_eq ask "$(nottyverdict "$EGRESS" relaxed "$PUBC" "${ATT[@]}")" "interacti
 assert_eq ask "$(nottyverdict "$GUARD" relaxed "$UNK" "${ATT[@]}")" "interactive (attended): an unidentified cluster asks"
 assert_eq ask "$(nottyverdict "$GUARD" high "$UNK" "${ATT[@]}")" "interactive (attended): High asks on an unidentified cluster too"
 assert_eq ask "$(nottyverdict "$GUARD" relaxed "$MAIN" "${ATT[@]}")" "interactive (attended): mainnet asks below High"
-assert_eq ask "$(nottyverdict "$GUARD" relaxed "$DEV" "${ATT[@]}")" "interactive (attended): a devnet write asks instead of going silent"
+assert_eq ask "$(nottyverdict "$GUARD" medium "$DEV" "${ATT[@]}")" "interactive (attended): a devnet write at Medium asks instead of going silent"
 assert_eq ask "$(nottyverdict "$GUARD" relaxed "$UNK" CLAUDE_CODE_ENTRYPOINT=cli)" "entrypoint cli alone reads as interactive"
 # claude -p and the Agent SDK: the denies hold.
 assert_eq deny "$(nottyverdict "$EGRESS" relaxed "$PUBC" "${UNATT[@]}")" "claude -p (unattended): a Relaxed publish is denied"
@@ -768,15 +788,12 @@ for C in "${MAINNET306[@]}"; do
   want high    deny "mainnet is denied at High" "$C"
 done
 echo "[#306: devnet behind a global option]"
-for C in "solana -ud transfer TO 0.5" "solana -ud authorize-nonce-account NONCE NEW" "solana -ud transfer -- TO --help"; do
-  want relaxed silent "free on devnet" "$C"
-  want high    ask    "High asks" "$C"
-done
-for C in "solana -ud stake-authorize STAKE --new-stake-authority X" \
+for C in "solana -ud transfer TO 0.5" "solana -ud authorize-nonce-account NONCE NEW" "solana -ud transfer -- TO --help" \
+         "solana -ud stake-authorize STAKE --new-stake-authority X" \
          "anchor idl set-authority -p $PID -n NEW --provider.cluster devnet" \
          "spl-token approve ACCT 100 DELEGATE -ud"; do
-  want relaxed ask "devnet asks" "$C"
-  want high    ask "devnet asks at High too" "$C"
+  want relaxed silent "free on devnet" "$C"
+  want high    ask    "High asks" "$C"
 done
 rm -f "$CFG306"
 

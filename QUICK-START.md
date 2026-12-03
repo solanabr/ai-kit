@@ -78,7 +78,7 @@ Good to know:
 
 - An existing `CLAUDE.md` was saved as `CLAUDE.md.bak` and replaced; merge your own rules back in.
 - The kit is gitignored by default, except `CLAUDE.md`. `/commit-claude-config` commits it for a team.
-- You start on the **Relaxed** firewall tier, meant for local development: keys, credential stores and shell history are unreadable, on-chain writes ask first, and your Solana config and `.env` stay readable so the toolchain works. `/firewall` switches tier ([what each does](docs/firewall.md#the-tiers-in-detail)).
+- You start on the **Relaxed** firewall tier, meant for local development: keys, credential stores and shell history are unreadable, mainnet writes ask first, and your Solana config and `.env` stay readable so the toolchain works. `/firewall` switches tier ([what each does](docs/firewall.md#the-tiers-in-detail)).
 - The [safe-ai-skill](README.md#security-firewall-safe-ai-skill) security plugin is installed for you. If the installer couldn't, it printed the command: `claude plugin install safe-ai-skill@stbr --scope project`.
 
 ## 3. Use it

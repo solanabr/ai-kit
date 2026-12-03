@@ -18,6 +18,9 @@
 #      user, and mainnet — or a cluster the hook cannot identify — denies
 #      instead of slipping through.
 #
+# A write to an identified devnet, testnet or local validator spends test SOL, so Relaxed has
+# nothing to ask about.  Medium and High ask on every cluster, and High denies mainnet.
+#
 # RPC URLs never reach the prompt text — only a cluster name, or a bare host for
 # an endpoint that cannot be classified.  Private RPC URLs carry API keys.
 #
@@ -554,8 +557,8 @@ case $LEVEL in
     fi
     kit_gate mainnet "$WMSG"
     ;;
-  2) kit_ask "$WMSG" ;;
-  # A local validator is day-to-day work, so Relaxed says nothing.  Medium and High ask.
-  1) [ "$TIER" = "relaxed" ] || kit_ask "$WMSG" ;;
+  # Devnet, testnet or a local validator: test SOL, so day-to-day work, and Relaxed says
+  # nothing.  Medium and High ask.
+  1 | 2) [ "$TIER" = "relaxed" ] || kit_ask "$WMSG" ;;
 esac
 exit 0

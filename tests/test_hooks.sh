@@ -173,15 +173,21 @@ for FILE in "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/plugin/hooks/hooks.js
   run "$CHAIN" "$WORK/mainnet" "anchor deploy"
   assert_contains "$OUT" '"permissionDecision":"ask"' "anchor deploy asks for approval"
   assert_contains "$OUT" "MAINNET (from Anchor.toml)" "cluster comes from Anchor.toml"
+  # A devnet or testnet write spends test SOL: nothing to approve at Relaxed, the shipped tier.
+  # From Medium it asks, and says which cluster it is.
   run "$CHAIN" "$WORK/devnet" "anchor deploy"
-  assert_contains "$OUT" "devnet (from Anchor.toml)" "a devnet deploy says devnet"
+  assert_eq "0|" "$RC|$OUT$ERR" "a devnet deploy runs without a prompt at the shipped tier"
+  KIT_FIREWALL_TIER=medium run "$CHAIN" "$WORK/devnet" "anchor deploy"
+  assert_contains "$OUT" "devnet (from Anchor.toml)" "at Medium a devnet deploy asks, and says devnet"
   run "$CHAIN" "$WORK" "solana program deploy target/deploy/x.so -um"
   assert_contains "$OUT" "MAINNET (from command flag)" "-um resolves to mainnet"
   run "$CHAIN" "$WORK" "CONFIRM_MAINNET=1 solana program deploy target/deploy/x.so" "https://mainnet.helius-rpc.com/?api-key=k123"
   assert_contains "$OUT" "MAINNET (from solana config)" "an env prefix no longer skips the confirmation"
   assert_eq "no" "$(grep -q k123 <<<"$OUT" && echo yes || echo no)" "RPC API keys stay out of the prompt"
+  run "$CHAIN" "$WORK" "solana program close --buffers -um"
+  assert_contains "$OUT" '"permissionDecision":"ask"' "reclaiming buffer SOL on mainnet asks instead of failing"
   run "$CHAIN" "$WORK" "solana program close --buffers -ud"
-  assert_contains "$OUT" '"permissionDecision":"ask"' "reclaiming buffer SOL asks instead of failing"
+  assert_eq "0|" "$RC|$OUT$ERR" "...and runs on devnet"
 
   # Irreversible actions: exit 2 on mainnet. On a test cluster Relaxed leaves them alone.
   for c in "solana program set-upgrade-authority PID --final" "solana program close PID --bypass-warning" \
@@ -1609,7 +1615,7 @@ echo "[on-chain, as the bare command]"
 # New with this change. onchain's strip() stops at the closing quote when the verb has no
 # trailing word to absorb it (sh -c 'anchor deploy' was silent), and never read a foreach,
 # rebase or flock -c payload at all; kit_payloads now hands onchain the clean inner command.
-same "$M_CHAIN" ask ask ask "anchor deploy" "sh -c 'anchor deploy'" "$MUT_CHAINPAY"
+same "$M_CHAIN" silent ask ask "anchor deploy" "sh -c 'anchor deploy'" "$MUT_CHAINPAY"
 same "$M_CHAIN" ask ask deny "$DA" "git rebase -x '$DA' main" "$MUT_REBASEX"
 same "$M_CHAIN" ask ask deny "$DA" "flock /tmp/l -c '$DA'" "$MUT_FLOCKC"
 same "$M_CHAIN" silent deny deny "$DF" "git submodule foreach '$DF'" "$MUT_FOREACH"
