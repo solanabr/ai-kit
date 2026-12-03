@@ -186,6 +186,17 @@ assert_file_contains "$CMDS_DIR/resync.md" ".agents/bin" "resync.md supports --a
 assert_file_contains "$CMDS_DIR/update.md" ".agents/bin" "update.md supports --agents installs (.agents/bin)"
 
 echo ""
+echo "[test_commands] Checking a keypair anchor cannot read stops the flow instead of meeting keys sync..."
+# anchor-cli 1.2.0 writes a new keypair over the one it cannot read, so the sync the commands
+# tell the model to run for a new program would move an existing one to a new ID.
+for f in build-program.md deploy.md; do
+  KEYSTOP="$(grep -F 'Unable to read keypair file' "$CMDS_DIR/$f" || true)"
+  for want in "stop" "don't run \`anchor keys sync\`" "Tell the user to check the sandbox's read rules" "restore \`target/deploy/*-keypair.json\` from git or a backup"; do
+    assert_contains "$KEYSTOP" "$want" "$f, at \`Unable to read keypair file\`: $want"
+  done
+done
+
+echo ""
 echo "[test_commands] Checking Anchor error codes are decoded by discriminant, not declaration order..."
 for f in test-rust.md test-ts.md test-and-fix.md; do
   assert_file_contains "$CMDS_DIR/$f" '`offset` (default 6000) + discriminant' "$f decodes #[error_code] ids as offset + discriminant"
