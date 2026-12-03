@@ -190,16 +190,178 @@ function code_has_secret(a,   i, n, P, t) {
 #     builds an archive.
 # A variable in the URL, in a header or in -u is how an API key is sent, and counts for nothing.
 
-# secret_name — a variable named for a secret.  Public keys, and Solana's facts about a token,
-# carry a word that looks like one; a path, an id or a URL is a pointer to a thing and not the
-# thing, except a URL that usually holds a key or a password.
-function secret_name(v) {
-  v = toupper(v)
-  if (v ~ /PRIVATE|SECRET|MNEMONIC|PASSWORD|PASSWD|CREDENTIAL|SEED_PHRASE|DATABASE_URL|DB_URL|REDIS_URL|RPC_URL|MONGO/) return 1
-  if (v ~ /_(PATH|FILE|DIR|MINT|ADDRESS|ID|URL|URI)$/ || v == "PWD" || v == "OLDPWD") return 0
-  gsub(/PUBKEY|PUBLIC_?KEY|AUTHORITY|AUTHORITIES|GIT_AUTHOR|SSH_AUTH_SOCK|TOKENIZERS|HASHSEED|KEYBOARD|KEYWORD|MONKEY/, "#", v)
-  gsub(/TOKEN_(ACCOUNT|PROGRAM|AMOUNT|BALANCE|SUPPLY|NAME|SYMBOL|DECIMALS|METADATA)/, "#", v)
-  return (v ~ /KEY|TOKEN|SEED|AUTH/ || v ~ /(^|_)(PAT|SK|PASS|JWT|COOKIE|SESSION|DSN|PWD)(_|$)/)
+# ---- which names say secret
+#
+# A name is read as words: HELIUS_API_KEY, heliusApiKey and helius_apikey are HELIUS API KEY.  The
+# last word decides, past one that only says which of several it is (_PROD, _2, _BASE64).  A setting,
+# a count, an id or a path is no secret, whatever comes before it: MAX_TOKENS, TOKEN_MINT,
+# API_KEY_HEADER, SOLANA_PRIVATE_KEY_PATH.  The word before tells CACHE_KEY, PROJECT_KEY and
+# NEXT_PAGE_TOKEN from API_KEY.  safe-ai-skill reads names the same way from 1.3.5 on
+# (redact/names.rs), so that the two have one opinion: change a list there and here together.
+#
+# Levels: 0 nothing, 1 a word with many uses (KEY, SEED, TOKEN_A), 2 maybe a secret (WALLET_KEY,
+# AUTH), 3 a secret, 4 a password.
+BEGIN {
+  # which of several it is
+  NM_QUALIFIER = \
+    " PROD PRODUCTION DEV DEVELOPMENT STAGING STAGE STG TEST TESTING LOCAL LIVE SANDBOX " \
+    "MAINNET DEVNET TESTNET OLD NEW CURRENT PREVIOUS BACKUP B58 B64 BASE58 BASE64 HEX JSON " \
+    "PEM ENCODED RAW PLAIN VALUE DATA STRING TEXT "
+  # a name that says yes or no: REQUIRE_AUTH, IS_SECRET
+  NM_SWITCH = " ALLOW DISABLE ENABLE HAS IS NEEDS NO REQUIRE REQUIRES SKIP SUPPORTS USE "
+  # before TOKEN: a position in a list, or a check on a form
+  NM_CURSOR = \
+    " ABORT AUTHENTICITY CANCEL CANCELLATION CONTINUATION CONTINUE CSRF CURSOR IDEMPOTENCY " \
+    "NEXT PAGE PAGINATION PAGING PREV PREVIOUS RESUME RESUMPTION SCROLL STARTING SYNC XSRF "
+  # before TOKEN: an asset, or a word of a text
+  NM_ASSET = \
+    " BASE BORROW BOS BRIDGED BUY COLLATERAL DEBT DEPOSIT DEST DESTINATION DST EOS FEE FROM " \
+    "GAS GOV GOVERNANCE INPUT LP MASK MEME MINTED NATIVE NFT OUTPUT PAD PAYMENT POOL QUOTE " \
+    "REWARD SELL SPL SRC STAKE STAKED STAKING STOP SWAP TO UNK UTILITY WRAPPED "
+  # before KEY: a credential
+  NM_SECRET = \
+    " ACCESS API APP AUTH DECRYPTION DKIM ENCRYPTION HMAC JWT LICENSE MASTER PRIVATE " \
+    "RECOVERY ROLE SECRET SERVER SERVICE SESSION SIGNING UNSEAL WEBHOOK "
+  # before KEY: a name, mostly
+  NM_NAMED = \
+    " ATTRIBUTE BOARD CATEGORY CONFIG DICT EMPTY ENTRY EVENT EXPECTED EXTRA FEATURE FLAG " \
+    "FUNCTION GROUP GROUPING INVALID LABEL LOCALE MENU MESSAGE METRIC MISSING NATURAL OTHER " \
+    "PLAN PRODUCT PROJECT PROPERTY QUERY QUEUE REACT REGISTRY REQUIRED RESPONSE RESULT " \
+    "ROUTE ROUTING SETTING TAG TEMPLATE THEME TOPIC TRANSLATION TYPE UNKNOWN USAGE VALID "
+  # before KEY: an index, a hash of something or a public key
+  NM_PLAIN = \
+    " ALLOWED ALT ARROW AUTHORIZED BUCKET CACHE CACHED CMD COLUMN COMPOSITE CONTROL CTRL " \
+    "CURSOR DEDUP DEDUPE DUPLICATE ENTER EPIC ESC ESCAPE FIELD FILE FOREIGN HASH HOT I18N " \
+    "IDEMPOTENCY INDEX ISSUE JIRA JOB JSON KNOWN LOCK LOOKUP MAP MAX META MIN NUM OBJECT " \
+    "PARTITION PRIMARY PUB PUBLIC PUBLISHABLE RANGE RECORD REDIS ROW S3 SHARD SHIFT " \
+    "SHORTCUT SORT SORTED STATE TAB TABLE TASK TICKET UNIQUE VERIFICATION VERIFIER " \
+    "VERIFYING WORKFLOW "
+  # before TOKENS or KEYS: a count
+  NM_COUNT = \
+    " AVG CACHED COMPLETION CONTEXT INPUT MAX MIN NUM OUTPUT PROMPT REASONING REMAINING " \
+    "TOTAL USED "
+  # before PASS: a step of drawing, a filter or a ticket
+  NM_PASS = \
+    " BAND BATTLE BLOOM BLUR BOARDING COMPOSITE COMPUTE COPY DEPTH DRAW EFFECT FIRST FORWARD " \
+    "GAME GEOMETRY HIGH LAST LIGHTING LOW MAIN MINT NFT OPAQUE OUTLINE OUTPUT POST RENDER " \
+    "SEASON SECOND SHADER SHADOW SINGLE THIS TRANSPARENT "
+  # before SEED: key material, not a number or a PDA seed
+  NM_SEED = \
+    " ADMIN AUTH BIP39 DEPLOYER ED25519 HD JWT KEYPAIR MASTER PAYER PRIVATE SECRET SIGNER " \
+    "SIGNING WALLET "
+  # last words that can name a secret and have other uses
+  NM_AMBIGUOUS = \
+    " CREDENTIAL CREDENTIALS CREDS JWT PAT SK KEYPAIR KEYPAIRS AUTHORIZATION AUTH OAUTH " \
+    "COOKIE SESSION DSN "
+  # last words that make a name a setting, a count, an id or a public value
+  NM_ATTRIBUTE = \
+    " ACCOUNT ACCOUNTS ADDR ADDRESS ADDRESSES AGE ALG ALGO ALGORITHM ALLOWED AMOUNT ARN AT " \
+    "AUDIENCE AUTHORITIES AUTHORITY BACKEND BALANCE BITS BUCKET BUDGET BUMP BUTTON CACHE " \
+    "CALLBACK CHANGE CHARS CHECK CLASS CMD COLUMN COLUMNS COMMAND CONFIRM CONFIRMATION COST " \
+    "COUNT COUNTER COUNTS CURVE DATE DAYS DECIMALS DESC DESCRIPTION DIR DIRECTORY DISABLE " \
+    "DISABLED DOMAIN DRIVER DURATION ENABLE ENABLED ENDPOINT ENDPOINTS ENGINE ENV ERROR " \
+    "EXPIRATION EXPIRES EXPIRY FIELD FIELDS FILE FILENAME FILES FINGERPRINT FLAG FOLDER " \
+    "FORM FORMAT GROUP GROUPS HASHER HASHERS HEADER HEADERS HELP HINT HISTORY HOLDER " \
+    "HOLDERS HOST HOSTNAME HOURS ICON ID IDS INDEX INFO INPUT INTERVAL ISSUER ITERATIONS " \
+    "KIND LABEL LABELS LEN LENGTH LEVEL LIFETIME LIMIT LIMITS LINK LIST LOCATION LOGO " \
+    "MANAGER MAP MAX MESSAGE METADATA METHOD METHODS MIN MINT MINTS MINUTES MODE MODEL MS " \
+    "MSG NAME NAMES NUM NUMBER OPTIONAL OPTIONS ORIGIN ORIGINS OWNER PAGE PARAM PARAMS PATH " \
+    "PATHS PATTERN PERIOD PLACEHOLDER POLICIES POLICY POOL PORT PREFIX PREFIXES PRICE " \
+    "PROGRAM PROGRAMS PROMPT PROVIDER PROVIDERS RATE RATIO REALM REDIRECT REF REFS REGEX " \
+    "REGION REQUIRED RESET ROLE ROLES ROTATION ROUNDS ROUTE ROUTES RULE RULES SCHEMA SCHEME " \
+    "SCOPE SCOPES SCRIPT SECONDS SECS SELECTOR SIGNATURE SIZE SOCK SOCKET SOURCE STANDARD " \
+    "STATE STATUS STORAGE STORE STRATEGY STRENGTH SUBJECT SUFFIX SUPPLY SYMBOL TABLE TENANT " \
+    "TIME TIMEOUT TITLE TOTAL TTL TX TXID TXS TYPE TYPES URI URIS URL URLS USAGE UUID " \
+    "VALIDATION VALIDATOR VALIDATORS VAR VARIABLE VAULT VERSION VIEW "
+  # the words that are one of these on their own
+  NM_NOUN = \
+    " PASSWORD PASSWORDS PASSWD PASS PW PASSPHRASE PASSCODE SECRET SECRETS MNEMONIC TOKEN " \
+    "TOKENS KEY KEYS SEED SEEDS PRIVATE SESSION CREDENTIAL CREDENTIALS CREDS JWT PAT SK " \
+    "KEYPAIR KEYPAIRS AUTHORIZATION AUTH OAUTH COOKIE DSN "
+}
+function nm_in(w, list) { return (w != "" && index(list, " " w " ") > 0) }
+function nm_before(e, list,   i) { for (i = 1; i < e; i++) if (nm_in(NW[i], list)) return 1; return 0 }
+
+# nm_push — word w, cut before the digits that end it (KEY2) and before a noun written together with
+# what precedes it (APIKEY, PGPASSWORD).
+function nm_push(w,   d, p) {
+  d = ""
+  if (match(w, /[0-9]+$/) && RSTART > 3 && w !~ /^(BASE58|BASE64|BIP39)$/) { d = substr(w, RSTART); w = substr(w, 1, RSTART - 1) }
+  if (w !~ /^((HOT|MON|PASS)KEYS?|(DON|HOC|JOC|TUR|WHIS)KEY)$/ &&
+      (p = match(w, /(PASSWORDS?|PASSWD|PASSPHRASE|SECRETS?|TOKENS?|MNEMONIC|CREDENTIALS|KEYPAIR|KEYS?)$/)) > 1) {
+    nm_push(substr(w, 1, p - 1)); w = substr(w, p)
+  }
+  NW[++NWN] = (w == "PRIV") ? "PRIVATE" : w
+  if (d != "") NW[++NWN] = d
+}
+# nm_words — NW[1..NWN], the words of name v.  Its end decides, so a very long one is read from there.
+function nm_words(v,   o, i, n, P) {
+  NWN = 0
+  if (length(v) > 200) v = substr(v, length(v) - 199)
+  if (v ~ /[a-z]/ && v ~ /[A-Z]/) {
+    o = substr(v, 1, 1)
+    for (i = 2; i <= length(v); i++) {
+      if (substr(v, i, 1) ~ /[A-Z]/ && (substr(v, i - 1, 1) !~ /[A-Z]/ || substr(v, i + 1, 1) ~ /[a-z]/)) o = o "_"
+      o = o substr(v, i, 1)
+    }
+    v = o
+  }
+  n = split(toupper(v), P, /[^A-Z0-9]+/)
+  for (i = 1; i <= n; i++) if (P[i] != "") nm_push(P[i])
+}
+# nm_level — what the first n words say.
+function nm_level(n,   e, h, l) {
+  for (e = n; e > 0 && (NW[e] ~ /^([0-9]+|V[0-9])$/ || nm_in(NW[e], NM_QUALIFIER)); e--) ;
+  if (e == 0 || nm_before(e, NM_SWITCH)) return 0
+  h = NW[e]; l = (e > 1) ? NW[e - 1] : ""
+  if (n == 1 && h ~ /^(OLD)?PWD$/) return 0
+  if (h == "PASS" && nm_in(l, NM_PASS)) return 0
+  if (h ~ /^(PASSWORDS?|PASSWD|PASS|PWD|PW|PASSPHRASE|PASSCODE)$/) return 4
+  if (h ~ /^(SECRET|MNEMONIC)$/) return 3
+  if (h ~ /^(PHRASE|WORDS)$/ && nm_before(e, " SEED RECOVERY MNEMONIC BACKUP SECRET ")) return 3
+  if (h == "TOKEN") {
+    if (nm_in(l, NM_CURSOR)) return 0
+    if (nm_in(l, NM_ASSET) || (e == 1 && n > 1)) return 1       # TOKEN_2022
+    return (e == 1) ? 2 : 3
+  }
+  if (h ~ /^(KEYS?|TOKENS)$/) {
+    if (h != "KEY" && nm_before(e, NM_COUNT)) return 0
+    if (h != "TOKENS") {
+      if (nm_before(e, " PUBLIC PUB ") || nm_in(l, NM_PLAIN)) return 0
+      # The id of the key that git signs with, and the handshake of a WebSocket.
+      if (h == "KEY" && ((e == 3 && (NW[1] " " l) == "USER SIGNING") || (e == 4 && (NW[1] " " NW[2] " " l) == "SEC WEB SOCKET"))) return 0
+      if (nm_in(l, NM_SECRET)) return 3
+    }
+    return (e == 1 || nm_in(l, NM_NAMED)) ? 1 : 2
+  }
+  if (h == "BASE" && l == "KEY" && e > 2 && NW[e - 2] == "SECRET") return 3       # Rails
+  if (h ~ /^SEEDS?$/ && nm_before(e, NM_SEED)) return 2
+  if (h ~ /^(SEEDS?|SECRETS|PRIVATE)$/ || (h == "SESSION" && e == 1)) return 1
+  if (h == "AUTH" && l ~ /^(REDIS|BASIC)$/) return 3
+  if (h == "CREDENTIALS" && l == "APPLICATION") return 0        # GOOGLE_APPLICATION_CREDENTIALS is a path
+  if (nm_in(h, NM_AMBIGUOUS)) return 2
+  if (h ~ /^HEADERS?$/ && nm_before(e, " AUTH AUTHORIZATION OAUTH ")) return 1
+  if (nm_in(h, NM_ATTRIBUTE)) return 0
+  if (h ~ /^(HASH|SALT|PEPPER)$/) { l = nm_level(e - 1); return (l > 2) ? 2 : l }
+  # Another word after the noun: GITHUB_TOKEN_READONLY may be a secret, TOKEN_LAUNCH is none.
+  while (--e > 0 && !nm_in(NW[e], NM_NOUN)) ;
+  if (e < 1) return 0
+  l = nm_level(e)
+  return (l > 2) ? 2 : (l > 1) ? 1 : l
+}
+
+# secret_name — does variable v hold a secret, going by its name alone?
+function secret_name(v,   u) {
+  if (v in SNAME) return SNAME[v]
+  u = toupper(v)
+  # A URL with a user and a password in it, and the RPC URL of a provider that puts the key in it.
+  if (u ~ /DATABASE_URL|DB_URL|REDIS_URL|MONGO(DB)?_UR[IL]/) return (SNAME[v] = 1)
+  if (u ~ /RPC_URL/ && u ~ /ALCHEMY|ANKR|CHAINSTACK|GETBLOCK|HELIUS|INFURA|QUICKNODE|SHYFT|SYNDICA|TRITON/) return (SNAME[v] = 1)
+  # PASS counts the tests that passed, and these are the words a script calls its own variables.
+  if (u == "PASS" || v ~ /^(auth|cookie|jwt|keys?|pass|passwd|password|pw|pwd|secrets?|seeds?|session|tokens?)$/) return (SNAME[v] = 0)
+  if (u !~ /KEY|TOKEN|SECRET|PASS|PW|MNEMONIC|SEED|PRIV|CRED|AUTH|JWT|PAT|SK|COOKIE|SESSION|DSN|PHRASE/) return (SNAME[v] = 0)
+  nm_words(v)
+  return (SNAME[v] = (nm_level(NWN) > 1))
 }
 
 # literal_dollars — stage s with every `$` that '…' quotes as \007, so that a `$` left in a word
