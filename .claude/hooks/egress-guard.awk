@@ -82,13 +82,8 @@ function safe_host(h) {
        || h == "pypi.org" || h == "files.pythonhosted.org")
 }
 
-# loopback, rpc_host — this machine, and a Solana RPC provider.
+# loopback — this machine.
 function loopback(h) { return (h == "localhost" || h == "0.0.0.0" || h ~ /^127\.[0-9.]+$/) }
-function rpc_host(h) {
-  return (loopback(h) || h ~ /^api\.(mainnet-beta|devnet|testnet)\.solana\.com$/ \
-       || h ~ /(^|\.)(helius-rpc\.com|quiknode\.pro|rpcpool\.com|ankr\.com|syndica\.io|extrnode\.com)$/ \
-       || h ~ /^solana-[a-z0-9-]+\.([a-z0-9-]+\.)?alchemy\.com$/)
-}
 
 # Pull the host out of a token that looks like a URL or a bare host[:port].
 function url_host(tok,   h) {
@@ -585,7 +580,7 @@ function request_why(q, g, m, STG, BT, nb, BF, nf, piped,   k, w, n, T) {
 # requests — every curl and wget of the command: a secret file in its body is denied, one that
 # carries secret material asks, and from Medium so does any other body.
 function requests(text,   m, q, g, nstg, STG, n, T, c0, ci, i, j, tok, name, val, have, rest, ch, c, f, nw, W, h, v, why, \
-                  body, inline, src, secret, expand, dest, BT, nb, BF, nf, piped, quoted, bexpand, far, other, get, cfg, vi) {
+                  body, inline, src, secret, expand, dest, BT, nb, BF, nf, piped, quoted, bexpand, far, get, cfg, vi) {
   OF_FILE = "the contents of a secret file"; OF_PACK = "an archive it builds"; CARRY_LEFT = 262144
   SENDS = "curl|wget|[\"\047\\\\$]"      # a curl or wget, or a word that quoting can spell one in
   if (text !~ SENDS) return
@@ -604,9 +599,8 @@ function requests(text,   m, q, g, nstg, STG, n, T, c0, ci, i, j, tok, name, val
 
       body = 0; inline = 0; src = ""; secret = ""; expand = 0; dest = ""
       # nb texts and nf files in the body, piped for standard input.  quoted is a `$` in '…',
-      # bexpand an expansion in the body.  far is a destination off this machine, other one
-      # that is no Solana RPC host.
-      nb = 0; nf = 0; piped = 0; quoted = 0; bexpand = 0; far = 0; other = 0; get = 0; cfg = 0; vi = 0
+      # bexpand an expansion in the body.  far is a destination off this machine.
+      nb = 0; nf = 0; piped = 0; quoted = 0; bexpand = 0; far = 0; get = 0; cfg = 0; vi = 0
       for (i = ci + 1; i <= n; i++) {
         tok = T[i]; name = ""; val = ""; have = 0
 
@@ -658,18 +652,19 @@ function requests(text,   m, q, g, nstg, STG, n, T, c0, ci, i, j, tok, name, val
         if (dest == "" && tok !~ /^-/) { h = url_host(tok); if (h != "") dest = h }
         if (i != vi && tok !~ /^-/) {
           h = url_host(tok)
-          if (h == "") { if (tok ~ /^\$|:\/\//) far = other = 1 }
-          else { if (!loopback(h)) far = 1; if (!rpc_host(h)) other = 1 }
+          if (h == "") { if (tok ~ /^\$|:\/\//) far = 1 }
+          else if (!loopback(h)) far = 1
         }
       }
       # At High any `$` counts, one that '…' quotes too.
       if (quoted && MAXCLASS >= 3) expand = 1
 
       if (secret != "") { print "DENY request body is sourced from a secret file: " as_typed(secret); exit }
-      # Nothing secret leaves with a GET's parameters, a request to this machine, or an inline
-      # body for a Solana RPC host, whose token accounts and keys are public.
+      # Nothing secret leaves with a GET's parameters or a request to this machine.  No other host
+      # is trusted with it, a Solana RPC provider's included: its subdomains go to whoever asks.  A
+      # JSON-RPC body stays silent because the token accounts and signatures in it are no secrets.
       why = ""
-      if (body && (far || dest == "") && (nf || piped || !(get || (dest != "" && !other))))
+      if (body && (far || dest == "") && (nf || piped || !get))
         why = cfg ? "takes its options, and so its body, from a file this guard does not read" \
                   : request_why(q, g, m, STG, BT, nb, BF, nf, piped)
       # ASK2 is a deny at High; every other verdict here is an ask, held by pend.  Relaxed asks
