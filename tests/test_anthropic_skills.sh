@@ -229,6 +229,12 @@ refused "skills.sh add refuses the Apache-2.0 text with prose added to its copyr
 assert_dir_not_exists "$P4/.claude/skills/apache-copyright-prose" "...and installs nothing"
 refused "skills.sh add refuses a denied skill nested inside an allowed folder" "contains vendor/docx/SKILL.md, a skill the kit refuses" skills '["nests-docx"]'
 assert_dir_not_exists "$P4/.claude/skills/nests-docx" "...and installs nothing"
+# Ubuntu's ext4 listed that folder's proprietary LICENSE.txt before its SKILL.md, which
+# turned the refusal into a license message. Force that order here on every platform.
+find() { command find "$@" | LC_ALL=C sort; }
+export -f find
+refused "...with the same message when find lists the license file first" "contains vendor/docx/SKILL.md, a skill the kit refuses" skills '["nests-docx"]'
+unset -f find
 refused "skills.sh add refuses a nested license file that is not Apache-2.0" "lib/LICENSE is not an Apache-2.0 license" skills '["nests-license"]'
 check "skills.sh add accepts the Apache-2.0 text with its copyright line filled in" try_add skills '["apache-copyright"]'
 check "...and installs it" test -f "$P4/.claude/skills/apache-copyright/SKILL.md"

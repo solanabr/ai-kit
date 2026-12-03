@@ -1,8 +1,67 @@
-# Permissions, safety gates and firewall tiers
+# Firewall tiers and safety gates
 
-The four tiers — **Off / Relaxed / Medium / High**, default **Relaxed** — and what each one opens and closes are tabulated in the [README](../README.md#firewall-tiers). This document is the mechanism: which gate stops what, how a tier is generated, and what the tiers do **not** do.
+The kit's firewall decides what the agent can read, write and run. One tier is in force per project: **Off**, **Relaxed** (the default), **Medium** or **High**.
 
-The spec the tiers were built from, with the in-session verification behind each rule, is [`FIREWALL-SPEC.md`](../FIREWALL-SPEC.md).
+| Your situation | Tier |
+|----------------|------|
+| Your own project on your own machine, or a headless run in CI | **Relaxed** |
+| Reading code you did not write: an audit, a dependency, a repo you cloned to inspect | **Medium** |
+| A repo you distrust, or a machine that holds production credentials | **High** |
+| A container or VM you already isolated, with your own policy | **Off** |
+
+Run `/firewall` to see the tier and `/firewall <tier>` to switch, then **start a new session**: permission and sandbox rules are read once at session start, so the session you are in keeps the rules it started with. `/firewall` records the tier in `.claude/security.json` and rewrites the kit's rules in `.claude/settings.json`; put rules of your own in `.claude/settings.local.json`, which `/update` never touches. Medium and High are for interactive sessions only.
+
+Below: each tier in detail, which layer enforces what, every gate, and what the tiers do **not** do. The spec the tiers were built from, with the verification behind each rule, is [`FIREWALL-SPEC.md`](../FIREWALL-SPEC.md).
+
+## The tiers in detail
+
+At every tier the agent cannot edit the guard hooks in `.claude/hooks/`, an organization's managed settings or safe-ai-skill's policy, and cannot start a nested `claude` with a policy-weakening flag. The hooks also gate `context-mode`'s MCP tools at every tier.
+
+### Off
+
+**Use it for** a machine you have already isolated (a container or throwaway VM), or a session where you supply your own policy in `~/.claude/settings.json`.
+
+- **Reads and writes:** everything your user account can reach, since the sandbox is off, except that the deny rules still keep the never-allowed set (keys, the default wallet, credential stores; see Relaxed) from the Read tool, as at every tier.
+- **On-chain:** the kit's on-chain and egress hooks stop early, so the kit asks about no on-chain write; safe-ai-skill, while enabled, still asks on mainnet. Irreversible actions are still refused: `--final`, `program-v4 finalize`, `spl-token authorize --disable` and `anchor idl erase-authority`. safe-ai-skill, while enabled, refuses a keypair command that would overwrite your default wallet.
+- **Destructive:** the every-tier deny rules still apply, the git transport overrides, `gh issue delete`, `gh repo delete`, `git config alias.<name>`, `git --config-env`, `git --exec-path=`, `git reflog delete` and `git reflog drop` among them, and so do egress-guard's every-tier refusals: a recursive `rm` aimed at a root, home or project directory, and `kill -1`. A shell's `-c` is refused by rule, except `bash -c`, whose string safe-ai-skill reads and gates. safe-ai-skill also refuses the Read and Grep tools on `gh`'s host file.
+
+### Relaxed (default)
+
+**Use it for** local development: your own machine and your own repo, where the toolchain should just work. It is also the tier for headless runs ([why](#what-the-tiers-do-not-do)).
+
+- **Reads:** denies the never-allowed set, which no tier opens: the default wallet `~/.config/solana/id.json` (so signing with it fails inside the sandbox), SSH and GPG keys, cloud, registry and git-host tokens (`~/.aws`, `~/.npmrc`, `~/.git-credentials`, `~/.netrc`, `~/.cargo/credentials*`, `~/.docker/config.json` and the like), keychains, keyrings and password managers, browser profiles and wallet-extension stores, and shell and REPL history. Leaves open your Solana config dir apart from the default wallet (so `solana config get` works), the project's `.env`, and `gh`'s host file `~/.config/gh/hosts.yml`, so `gh` can start inside the sandbox (safe-ai-skill still refuses the Read and Grep tools on it).
+- **Writes:** the repo, the platform temp dir, the toolchain caches (`~/.cargo`, `~/.rustup`, `~/.avm`, the Solana caches) and the project's `.env`. The sandbox refuses a shell write anywhere else, and writes to shell startup files, `~/.cargo/config.toml` and `~/.gitconfig` are denied.
+- **On-chain:** writes stop for your approval on every cluster except a local validator, and the prompt names the cluster it resolved. `--final`, program close and `spl-token authorize --disable` are refused outright, and safe-ai-skill refuses a keypair command that would overwrite your default wallet.
+- **Destructive:** a recursive `rm` aimed at a root, home or project directory and `kill -1` are refused. `npm` and `cargo publish` ask. Force push, `gh pr merge`, git history rewrites and `git branch -D` are allowed (it is your own repo), and so are stopping a stuck process and removing containers, images and volumes.
+
+### Medium
+
+**Use it for** reading code you did not write: audits, dependency triage, a repo you cloned to look at. Interactive sessions only.
+
+- **Reads:** Relaxed's denials, plus the Solana config dir's `*.json` (the wallet files; `cli/config.yml` stays readable), session transcripts (`*.jsonl`) and `gh`'s host file.
+- **Writes:** the repo and the toolchain caches, as at Relaxed. The project's `.env` becomes write-denied: nothing in a Solana build rewrites it, and an ask there is walked around by `python3 -c`, `perl -pi` or `sed -i`. On Linux and WSL2 the sandbox cannot back that up, so an inline interpreter such as `python3 -c` can still write it there ([why](#what-the-tiers-do-not-do)).
+- **On-chain:** as Relaxed, and writes to a local validator ask too.
+- **Destructive:** as Relaxed, plus these denied: `npm` and `cargo publish`, `gh api`, `kill -9`, `pkill`, `killall`, `docker rm`, `docker rmi`, `docker system prune`, `docker volume rm` and `docker compose down -v`. Force push and `gh pr merge` ask.
+- **Tools:** a skill whose set-up line runs `bash -c` is stopped, memsearch's recall among them. `context-mode`'s code executor and Playwright's `browser_run_code_unsafe` and `browser_network_request` are refused by name.
+
+### High
+
+**Use it for** a repo you actively distrust, or a session on a machine that holds production credentials. Interactive sessions only.
+
+- **Reads:** only the working directory and the toolchain roots the build needs. `permissions.blockReadsOutsideWorkingDirectories` is on, and the sandbox denies `~/` with a narrow `allowRead` carve-out for `~/.cargo`, `~/.rustup` and the Solana caches. The project's `.env` is read-denied, for a sandboxed build too: `npm run build`, `next dev` or `vitest` cannot load it.
+- **Writes:** the repo plus those toolchain roots (cargo needs write access to its registry cache); everything else outside the repo is denied. The project's `.env` takes a shell append, which is how `/setup-mcp` fills it, but not the Edit and Write tools. A repository's `.git/config` and `.git/hooks/` are denied to the file tools, as Claude Code's own sandbox already denies them to shell writes at every sandboxed tier. High is the only tier that stops the agent editing the kit's own configuration: `.claude/settings.json`, `.claude/security.json`, `.mcp.json` and their user-scope equivalents under `~/.claude/` ([why only High](#what-the-tiers-do-not-do)).
+- **On-chain:** mainnet writes are denied outright rather than asked.
+- **Destructive:** force push and `gh pr merge` are denied. The recoverable history rewrites ask: `git rebase`, `git commit --amend`, `git stash drop` and `clear`, `git branch -d`, `-D` and `-f`, `git tag -d` and `git filter-branch` or `filter-repo`. Starting a workflow and retrying a command outside the sandbox ask too, as permission rules that still prompt in bypass mode.
+- **Tools:** also refuses Cloudflare's `execute` and Playwright's `browser_evaluate`.
+
+### Maintainer (the kit repository only)
+
+**Use it for** working on the solana-ai-kit repository itself, and nothing else. [Details](#the-maintainer-tier).
+
+- **Reads:** as Relaxed.
+- **Writes:** as Relaxed, plus the guard hooks in `.claude/hooks/` and `.safe-ai-skill/` to the file tools, and `git submodule` runs outside the sandbox so the packs under `.claude/skills/ext/` can be initialized. It also lets `claude mcp add` run.
+- **On-chain and destructive:** as Relaxed: mainnet writes stop for your approval, and `--final`, `program-v4 finalize`, `spl-token authorize --disable`, `anchor idl erase-authority` and a keypair command that would overwrite your default wallet are refused. A nested `claude` with a policy-weakening flag is refused as at Relaxed.
+- **Kept out of projects:** `firewall.sh` refuses it in any other project, `/update` never re-applies it, `/doctor` reports it as a failure and `validate.sh` refuses it as the committed default.
 
 ## Who enforces what
 
@@ -44,6 +103,9 @@ The table below names the layer for each rule family, measured against rule set 
 No kit layer covers these. They hold only while `safe-ai-skill@stbr` is installed and enabled:
 
 - the Read tool on project keypairs;
+- the Read and Grep tools on `gh`'s host file;
+- a keypair command that would overwrite the default wallet (`solana-keygen new --force` with no `-o`);
+- running a package the project does not declare (`npx`, `uvx`, `pnpm dlx`, `cargo install` and the rest): asked at Relaxed and Medium, denied at High;
 - reads of `.env.production` and `.env.prod*` below High, and of `.envrc`, `*.env`, `.dev.vars` and env files outside the project at every tier;
 - on-chain gating at Off, where onchain-guard asks nothing;
 - spend caps and grants;
@@ -52,13 +114,38 @@ No kit layer covers these. They hold only while `safe-ai-skill@stbr` is installe
 - the session-start skill and MCP supply-chain check;
 - the pasted-key prompt guard.
 
-**Installing it.** The plugin install pulls it in: `solana-ai-kit@stbr` depends on `safe-ai-skill@stbr`. The full install enables it in `.claude/settings.json` and runs `claude plugin install safe-ai-skill@stbr --scope project`; someone who later clones the project runs that command once. See the [README](../README.md#security-firewall-safe-ai-skill).
-
-**If you disable it** (`"safe-ai-skill@stbr": false` under `enabledPlugins` in `.claude/settings.local.json`), the kit's three layers stay as tabulated and every item in the list above goes. In particular, nothing then stops the Read tool on a project keypair, and at Off nothing asks before a mainnet deploy.
+Installing it, turning it off and its project policy: [below](#safe-ai-skill-install-policy-and-opting-out).
 
 **Without the kit's sandbox** (Off, or a plugin install), safe-ai-skill is a pattern layer like the kit hooks. Neither stops a script written in one call and run in the next, a path built at runtime or base64-decoded, a subprocess reading a credential file, or egress to a host no pattern names. The sandbox closes those for sandboxed Bash commands only, not for an MCP server's process or a line led by an excluded command.
 
 Where the two engines overlap, both run on the same call, so a command can pass two checks and get two prompts. How the kit and safe-ai-skill should divide the work is an open design discussion in [#264](https://github.com/solanabr/ai-kit/issues/264).
+
+## safe-ai-skill: install, policy and opting out
+
+The kit pins safe-ai-skill in its own `stbr` marketplace. A plugin release reaches you only when the kit moves that pin, and `/update` then moves an installed plugin to it.
+
+**How it is installed**
+
+- **Full install:** `.claude/settings.json` enables `safe-ai-skill@stbr`, but Claude Code installs a plugin from an external source only when each user runs the install, so `install.sh` runs `claude plugin install safe-ai-skill@stbr --scope project` for you. If that can't find the plugin, it refreshes the machine's copy of the `stbr` marketplace, or registers it where there is none, and tries again. When `SOLANA_AI_KIT_UPSTREAM` points at a fork and the machine has no `stbr` marketplace yet, the fork's is the one registered as `stbr`.
+- **When it is skipped:** `--no-safe-ai-skill` (or `SOLANA_AI_KIT_SAFE_AI_SKILL=0`), a missing `claude` CLI, a platform with no engine build, or an install from a local clone (`SOLANA_AI_KIT_LOCAL_SRC`) unless `SOLANA_AI_KIT_SAFE_AI_SKILL=1` is set. The closing message then prints the command. Someone who clones a project that commits the kit config runs it once.
+- **Plugin install:** `solana-ai-kit@stbr` depends on `safe-ai-skill@stbr`, so installing the kit plugin installs it.
+- **`--agents` install (Codex, opencode):** its hooks are Claude Code only. Vet add-ons with its CLI instead: `npx @stbr/safe-ai-skill add skill|mcp <source>`.
+- `/doctor` reports whether it is installed and whether the installed commit matches the kit's pin.
+
+Its engine ships prebuilt for macOS and Linux (x64, arm64) and for 64-bit Windows under Git Bash. On any other platform it fails open with a notice, only Solana CLI calls still ask, and the installer skips it.
+
+**Turning it off:** set `"safe-ai-skill@stbr": false` under `enabledPlugins` in `.claude/settings.local.json`. The kit's three layers stay as tabulated above, and every item in [what only safe-ai-skill enforces](#what-only-safe-ai-skill-enforces) goes. In particular, nothing then stops the Read tool on a project keypair, and at Off nothing asks before a mainnet deploy.
+
+**The project policy.** The full install writes `.safe-ai-skill/policy.yaml`, which safe-ai-skill merges over its default policy. A project policy can only tighten. The kit's sets:
+
+- `supply_chain.exec_install_scripts: deny`: download-and-run (`curl … | sh`, `bash <(curl …)`) from a host outside safe-ai-skill's installer list is denied instead of asked. The Anza and rustup installers still run.
+- `secrets.deny_read_globs`: project keypairs (`**/*-keypair.json`), shell and REPL history, `~/.ssh`, the macOS keychain files, key containers (`.kdbx`, `.ppk`, `.p12`, `.pfx`, `.jks`, `.keystore`) and `~/.superstack/config.json`, on top of safe-ai-skill's own secret classes.
+
+The project's `.env` follows the firewall tier: readable at Off, Relaxed and Medium, denied at High. The env templates, `.env.schema` among them, stay readable. Add `env_read: deny` under `secrets` to deny the project's `.env` at every tier.
+
+`install.sh` writes the file, and `/update` adds it when missing and refreshes it while it is still an unedited copy the kit shipped. Once you edit it, it is yours: `/update` leaves it alone and names what it lacks. The firewall denies the agent edits to it at every tier, unlike `.claude/settings.json`, which only High protects, because it is a third-party security tool's policy rather than part of the installation you customize. It is gitignored with the rest of the kit config; `/commit-claude-config` shares it with teammates.
+
+**Changed skill packs.** safe-ai-skill checks each `ext/` pack on its own and never moves one. From Relaxed up, it denies a pack in place when its files changed since it pinned them, or a check finds a BLOCK, until you run `safe-ai-skill verify approve <pack>` in your own terminal; the agent can't. At High it also denies a pack with a HIGH heuristic finding until you trust or approve it. `/update` names the packs it changed, with the command that approves each.
 
 ## Permissions and Safety Gates
 
