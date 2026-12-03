@@ -13,14 +13,15 @@ FAILS=0
 pass() { echo "PASS: $*"; }
 fail() { echo "::error::$*"; FAILS=$((FAILS + 1)); }
 
-# The README's headline sentence carries the counts (tests/test_cross_references.sh
-# keeps it in step with the repository).
-CLAIM="$(grep -m1 'One command installs' README.md || true)"
+# One README line carries all three counts; find it by them, so that it can be reworded
+# (tests/test_cross_references.sh keeps the numbers in step with the repository and the
+# three on one line).
+CLAIM="$(grep -m1 -E '[0-9]+ specialized agents.*[0-9]+ workflow commands.*[0-9]+ MCP servers' README.md || true)"
 AGENTS="$(printf '%s' "$CLAIM" | grep -oE '[0-9]+ specialized agents' | grep -oE '^[0-9]+' || true)"
 COMMANDS="$(printf '%s' "$CLAIM" | grep -oE '[0-9]+ workflow commands' | grep -oE '^[0-9]+' || true)"
 MCP="$(printf '%s' "$CLAIM" | grep -oE '[0-9]+ MCP servers' | grep -oE '^[0-9]+' || true)"
 if [ -z "$AGENTS" ] || [ -z "$COMMANDS" ] || [ -z "$MCP" ]; then
-  fail "could not read the agent, command and MCP counts from README.md's 'One command installs' sentence"
+  fail "no line of README.md gives the agent, command and MCP server counts together"
   exit 1
 fi
 
