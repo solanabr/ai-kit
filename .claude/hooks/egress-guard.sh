@@ -5,9 +5,12 @@
 # rewritten git remote or git history.  Tier-aware; disabled at Off.
 #
 # Tier mapping (spec section 4):
-#   Relaxed  gates only the @file / --upload-file / --post-file forms, and
-#            denies outright when a secret is the thing being sent.
-#   Medium   adds an ask on inline request bodies.
+#   Relaxed  denies a secret file as a body or an upload, and asks about one that
+#            carries secret material another way, as far as the command shows it: a
+#            secret-named variable in the body, the environment, a copy of a secret
+#            file.  Any other request is ordinary work.
+#   Medium   adds an ask on every other body: a file, piped input, an expansion, and
+#            inline text for a host it does not know.
 #   High     denies inline request bodies, and asks when an expansion rides in
 #            a request with no body at all (a GET-smuggled payload).
 #
@@ -461,7 +464,7 @@ case $CLASS in
     # Not "at any tier": Off returns before the classifier runs (TIER check above).
     kit_deny "$WHY. Sending credentials or key material off the machine is denied at every tier except Off, which turns this guard off. If the user needs this uploaded, they do it themselves."
     ;;
-  ASK1)
+  ASK0 | ASK1)
     kit_ask "This command $WHY. Confirm the destination and the contents before approving."
     ;;
   ASK2)

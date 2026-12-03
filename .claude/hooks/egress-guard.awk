@@ -19,11 +19,13 @@
 #            or changes an environment
 #   DENY  a secret reaches a network command — as a body, as an argument, via a
 #         reader in the same statement, or named in inline interpreter code
-#   ASK1  a request body or upload sourced from a file or from stdin
+#   ASK0  a request whose body or upload carries secret material, as far as the command
+#         shows it (request_why)
+#   ASK1  a request body from a file, from stdin or with an expansion in it
 #   ASK2  an inline request body (literal data)
 #   ASK3  no body, but an expansion ($VAR / $(...)) rides in the request
 # env   : KIT_SECRET_RE  egrep-style regex matching secret FILE PATHS
-#         KIT_MAXCLASS   1 = ASK1 only (Relaxed), 2 = +ASK2 (Medium), 3 = +ASK3 (High)
+#         KIT_MAXCLASS   1 = ASK0 (Relaxed), 2 = +ASK1 and ASK2 (Medium), 3 = +ASK3 (High)
 #         (both travel in the environment: awk -v performs escape processing,
 #          which mangles \. and \( differently from one awk to the next)
 #
@@ -78,6 +80,14 @@ function safe_host(h) {
        || h ~ /(^|\.)npmjs\.org$/ || h ~ /(^|\.)crates\.io$/ \
        || h == "sh.rustup.rs" || h ~ /(^|\.)rust-lang\.org$/ \
        || h == "pypi.org" || h == "files.pythonhosted.org")
+}
+
+# loopback, rpc_host — this machine, and a Solana RPC provider.
+function loopback(h) { return (h == "localhost" || h == "0.0.0.0" || h ~ /^127\.[0-9.]+$/) }
+function rpc_host(h) {
+  return (loopback(h) || h ~ /^api\.(mainnet-beta|devnet|testnet)\.solana\.com$/ \
+       || h ~ /(^|\.)(helius-rpc\.com|quiknode\.pro|rpcpool\.com|ankr\.com|syndica\.io|extrnode\.com)$/ \
+       || h ~ /^solana-[a-z0-9-]+\.([a-z0-9-]+\.)?alchemy\.com$/)
 }
 
 # Pull the host out of a token that looks like a URL or a bare host[:port].
@@ -164,6 +174,362 @@ function code_has_secret(a,   i, n, P, t) {
     if (t != "" && !looks_remote(t) && t ~ SECRETRE && !trusted_template(t)) return t
   }
   return ""
+}
+
+# ---- what a request's body carries -------------------------------------------
+#
+# A POST or an upload is ordinary work at Relaxed, so only one that carries secret material asks
+# there.  A secret file sent by its path is denied (passes 1 and 2).  This reads the rest of what
+# the command shows:
+#   - a variable with a secret's name in the body, directly or through a variable, a printing
+#     command or a here-document of the same command;
+#   - the environment: env, printenv, export -p, set, /proc/*/environ, a program's own;
+#   - an upload whose path is a variable named for key material, or a pattern that can match an
+#     env file or an SSH key, or whatever a -K file says;
+#   - a file or piped input beside a command that reads, copies or packs a secret file, or that
+#     builds an archive.
+# A variable in the URL, in a header or in -u is how an API key is sent, and counts for nothing.
+
+# secret_name — a variable named for a secret.  Public keys, and Solana's facts about a token,
+# carry a word that looks like one; a path, an id or a URL is a pointer to a thing and not the
+# thing, except a URL that usually holds a key or a password.
+function secret_name(v) {
+  v = toupper(v)
+  if (v ~ /PRIVATE|SECRET|MNEMONIC|PASSWORD|PASSWD|CREDENTIAL|SEED_PHRASE|DATABASE_URL|DB_URL|REDIS_URL|RPC_URL|MONGO/) return 1
+  if (v ~ /_(PATH|FILE|DIR|MINT|ADDRESS|ID|URL|URI)$/ || v == "PWD" || v == "OLDPWD") return 0
+  gsub(/PUBKEY|PUBLIC_?KEY|AUTHORITY|AUTHORITIES|GIT_AUTHOR|SSH_AUTH_SOCK|TOKENIZERS|HASHSEED|KEYBOARD|KEYWORD|MONKEY/, "#", v)
+  gsub(/TOKEN_(ACCOUNT|PROGRAM|AMOUNT|BALANCE|SUPPLY|NAME|SYMBOL|DECIMALS|METADATA)/, "#", v)
+  return (v ~ /KEY|TOKEN|SEED|AUTH/ || v ~ /(^|_)(PAT|SK|PASS|JWT|COOKIE|SESSION|DSN|PWD)(_|$)/)
+}
+
+# literal_dollars — stage s with every `$` that '…' quotes as \007, so that a `$` left in a word
+# is one the shell expands: '{"query":"query($token: String!)"}' expands nothing.
+function literal_dollars(s,   o, c, j, w) {
+  if (index(s, SQ) == 0) return s
+  o = ""
+  while (match(s, /["\047]/)) {
+    c = substr(s, RSTART, 1); o = o substr(s, 1, RSTART); s = substr(s, RSTART + 1)
+    j = index(s, c); if (!j) j = length(s) + 1
+    w = substr(s, 1, j); s = substr(s, j + 1)
+    if (c == SQ) gsub(/\$/, "\007", w)
+    o = o w
+  }
+  return o s
+}
+
+# as_typed — word w for a message, without the marks the readers leave in it.
+function as_typed(w) { w = unmark(w); gsub(/\$__X[0-9]+__/, "$(...)", w); gsub(/\007/, "$", w); return w }
+
+# carries — what secret material the expansions in text t stand for, or "".  A variable the
+# command sets (HELD) is what it sets it to, unless that starts from its own value, and a
+# substitution is what its commands print.  Bounded: a command can name more variables than this
+# has time to follow, and that is reason to ask.
+function carries(t, d,   v, w) {
+  if ((CARRY_LEFT -= length(t) + 1) < 0) return "more variables than this guard can follow"
+  while (match(t, /\$(\{[#!]?)?[A-Za-z_][A-Za-z0-9_]*/)) {
+    v = substr(t, RSTART + 1, RLENGTH - 1); t = substr(t, RSTART + RLENGTH)
+    if (v ~ /^\{#/) continue
+    if (v ~ /^\{!/) return "$" v "}"
+    sub(/^\{/, "", v)
+    if (v ~ /^__X[0-9]+__$/) w = prints(substr(v, 4, length(v) - 5) + 0)
+    else if (!(v in HELD) || (v in SELF)) w = secret_name(v) ? "$" v : ""
+    else w = (d < 4) ? carries(HELD[v], d + 1) : ""
+    if (w != "") return w
+  }
+  return ""
+}
+# prints — the secret material the commands of substitution k print, or "".
+function prints(k,   ns, S, q, ng, G, g, n, T) {
+  if (k in PRINTS) return PRINTS[k]
+  PRINTS[k] = ""                       # X=$(echo $X) ends here
+  ns = split(split_cmd(BODY[k]), S, /\001/)
+  for (q = 1; q <= ns; q++) {
+    ng = split(S[q], G, /\002/)
+    for (g = 1; g <= ng; g++) if ((n = tokenize(literal_dollars(G[g]), T)) > 0 && (PRINTS[k] = shows(T, n)) != "") return PRINTS[k]
+  }
+  return ""
+}
+
+# shows — the secret material the command in T puts in its output or in a copy, or "": the
+# environment, a secret file, an archive it builds, or a secret-named variable it prints.
+function shows(T, n,   c, ci, i, w) {
+  c = cmdword(T, n); ci = (c == "") ? n + 1 : CWI
+  if (dumps_env(T, n, c, ci)) return "the environment"
+  if (is_reader(c) || c ~ /^(cp|mv|ln|install|rsync|ditto|grep|egrep|fgrep|rg|sed|gsed|awk|gawk|sort|uniq|paste|split|age)$/)
+    for (i = ci + 1; i <= n; i++) if (T[i] !~ /^-/ && arg_is_secret(T[i])) return OF_FILE
+  w = (ci < n) ? T[ci+1] : ""
+  if (c == "zip" || c == "7z" || (c ~ /^(bsd|g)?tar$/ && w ~ /^-?[A-Za-z]*c|^--create$/) || (c == "git" && w ~ /^(archive|bundle)$/)) return OF_PACK
+  if (c ~ /^(echo|printf|print|cat|jq|expr)$/)
+    for (i = ci + 1; i <= n; i++) if ((w = carries(T[i], 0)) != "") return w
+  return ""
+}
+# dumps_env — the command in T, c at ci, prints the environment or a secret-named part of it.
+function dumps_env(T, n, c, ci,   i, r, p, any) {
+  if (c == "") { for (i = 1; i <= n; i++) if (T[i] !~ /=/ && base(T[i]) == "env") return 1; return 0 }
+  if (c == "printenv" || c == "set" || c == "export" || c == "declare" || c == "typeset") {
+    p = (c == "printenv")
+    for (i = ci + 1; i <= n; i++) {
+      if ((r = kit_redir(T, n, i)) > 0) { i += r - 1; continue }
+      if (T[i] ~ /^-[A-Za-z0]+$/ && c != "set") { if (T[i] ~ /p/) p = 1; continue }
+      if (p && secret_name(T[i])) return 1
+      any = 1
+    }
+    return !any
+  }
+  for (i = ci + 1; i <= n; i++) {
+    if (T[i] ~ /\/proc\/[^\/]*\/environ/) return 1
+    # jq's `env` and $ENV as a value, not as a key or an --arg of that name.
+    if (c == "jq") {
+      if (T[i] ~ /^--(arg|argjson|slurpfile|rawfile)$/) i += 2
+      else if (T[i] ~ /(^|[ (|,:])(env|[$\007]ENV)([ )|,}]|$)/) return 1
+    } else if (is_interp(c) && T[i] ~ /(process\.env|os\.environ)([^.[A-Za-z0-9_]|$)|ENV\.to_h/) return 1
+  }
+  return 0
+}
+
+# ---- the command, read for its requests.  LST holds its statements with every substitution as
+# one word (kit_lift), so a flag behind one is still the request's; then those of each
+# substitution and of each string a shell runs.  INSUB[q] is the substitution statement q is in,
+# 0 for none.
+function lifted(text,   m, nb, q, ng, G, g, n, T, p, w, left) {
+  m = more(kit_lift(text, 1, 0, 0), 0, 0); nb = 0; left = 262144
+  for (q = 1; ; q++) {
+    if (q > m) {
+      if (nb >= NB) return m
+      nb++; m = more(BODY[nb], m, nb)
+      if (q > m) { q--; continue }
+    }
+    if (!kit_code_hint(LST[q])) continue
+    ng = split(LST[q], G, /\002/)
+    for (g = 1; g <= ng; g++) {
+      if (!kit_code_hint(G[g])) continue
+      n = tokenize(G[g], T); if (n == 0 || (p = kit_inline_code(T, n)) == 0) continue
+      w = unmark(KIC_CODE == "" ? T[p] : KIC_CODE)
+      if ((left -= length(w)) < 0) { KIT_DEEP = 1; return m }
+      m = more(kit_lift(w, 1, 0, 0), m, INSUB[q])
+    }
+  }
+}
+function more(s, m, body,   S, ns, k) {
+  ns = split(split_cmd(s), S, /\001/)
+  for (k = 1; k <= ns; k++) if (S[k] ~ /[^ \t\002]/) { LST[++m] = S[k]; INSUB[m] = body }
+  return m
+}
+
+# held — HELD[v], every value the command gives variable v, and SELF[v] when one starts from v's
+# own (K=${K:-x}).
+function held(m,   q, ng, G, g, n, T, i, j, v, w) {
+  for (q = 1; q <= m; q++) {
+    if (LST[q] !~ /=|(^|[ \t])for[ \t]/) continue
+    ng = split(LST[q], G, /\002/)
+    for (g = 1; g <= ng; g++) {
+      n = tokenize(literal_dollars(G[g]), T); j = first_word(T, n)
+      j = (j <= n && T[j] ~ /^(export|declare|typeset|local|readonly)$/) ? n : j - 1
+      for (i = 1; i <= j; i++) {
+        if (T[i] !~ /^[A-Za-z_][A-Za-z0-9_]*\+?=/) continue
+        v = T[i]; w = v; sub(/\+?=.*$/, "", v); sub(/^[^=]*=/, "", w)
+        HELD[v] = HELD[v] " " w
+        if (expands_itself(w, v)) SELF[v] = 1
+      }
+      if (T[1] == "for" && T[3] == "in") for (i = 4; i <= n; i++) HELD[T[2]] = HELD[T[2]] " " T[i]
+    }
+  }
+}
+function expands_itself(w, v,   i) {
+  while ((i = index(w, v)) > 0) {
+    if (substr(w, 1, i - 1) ~ /\$\{?$/ && substr(w, i + length(v), 1) !~ /[A-Za-z0-9_]/) return 1
+    w = substr(w, i + length(v))
+  }
+  return 0
+}
+
+# file_why — why the upload of file operand f is one of secret material, or "".
+function file_why(f, d) {
+  if (!(f in FILEWHY)) FILEWHY[f] = file_why1(f, d)
+  return FILEWHY[f]
+}
+function file_why1(f, d,   v, b, n, W, i) {
+  b = f; sub(/^.*\//, "", b)
+  if (b ~ /^\.(e|en|env)?[*?]/ || b ~ /^id_[a-z0-9]*[*?]/) return "the files \"" as_typed(f) "\" matches, which may be secret"
+  if (!match(f, /\$\{?[A-Za-z_][A-Za-z0-9_]*/)) return ""
+  v = substr(f, RSTART + 1, RLENGTH - 1); sub(/^\{/, "", v)
+  if (!(v in HELD)) return (toupper(v) ~ /KEYPAIR|WALLET|CREDENTIAL|KEY_FILE|KEY_PATH|PRIVATE|SECRET/) ? "the file $" v " names" : ""
+  if (d > 3 || (CARRY_LEFT -= length(HELD[v]) + 1) < 0) return ""
+  n = split(HELD[v], W, /[ \t]+/)
+  for (i = 1; i <= n; i++) {
+    if (W[i] == "") continue
+    if (arg_is_secret(W[i])) return "the secret file \"" as_typed(W[i]) "\""
+    if ((b = file_why(W[i], d + 1)) != "") return b
+  }
+  return ""
+}
+
+# beside — secret material another statement than q leaves where its request can send it: it
+# reads, copies or packs a secret file, or writes such material to a file.
+function beside(q, m,   p, ng, G, g, n, T, w) {
+  for (; BES_AT < m && BESN < 64; ) {
+    p = ++BES_AT; ng = split(LST[p], G, /\002/)
+    for (g = 1; g <= ng; g++) {
+      n = tokenize(literal_dollars(G[g]), T); if (n == 0 || (w = shows(T, n)) == "") continue
+      if (w == OF_FILE || w == OF_PACK || writes_file(LST[p])) { BESQ[++BESN] = p; BESW[BESN] = w; break }
+    }
+  }
+  for (p = 1; p <= BESN; p++) if (BESQ[p] != q && (!INSUB[BESQ[p]] || INSUB[BESQ[p]] == INSUB[q])) return BESW[p]
+  return ""
+}
+function writes_file(s) {
+  return ((s ~ />[ \t]*[^&> \t]/ && s !~ /^[^>]*>[ \t]*\/dev\/null[^>]*$/) || s ~ /(^|[\002 \t])tee[ \t]/)
+}
+# named — the first secret path any word of the command is, or "".
+function named(m,   q, ng, G, g, n, T, i) {
+  if (NAMED_READ) return NAMED
+  NAMED_READ = 1
+  for (q = 1; q <= m; q++) {
+    ng = split(LST[q], G, /\002/)
+    for (g = 1; g <= ng; g++) {
+      n = tokenize(G[g], T)
+      for (i = 1; i <= n; i++) if (arg_is_secret(T[i])) return NAMED = T[i]
+    }
+  }
+  return ""
+}
+
+# request_why — why the request in stage g of statement q carries secret material, or "".
+# BT[1..nb] are the texts of its body, BF[1..nf] the files it uploads, and piped is set when it
+# reads standard input.
+function request_why(q, g, m, STG, BT, nb, BF, nf, piped,   k, w, n, T) {
+  for (k = 1; k <= nb; k++) if ((w = carries(BT[k], 0)) != "") return "sends " w " in a request body"
+  for (k = 1; k <= nf; k++) {
+    # `@<(env)` names no file: what the substitution prints is the body.
+    if (index(BF[k], "$__X") && (w = carries(BF[k], 0)) != "") return "sends " w " in a request body"
+    if ((w = file_why(BF[k], 0)) != "") return "uploads " w
+  }
+  if (piped) {
+    for (k = 1; k < g; k++) if ((n = tokenize(literal_dollars(STG[k]), T)) > 0 && (w = shows(T, n)) != "") return "sends " w " in a request body"
+    if (index(LST[q], "<<"))
+      for (k = 1; k <= HD_DN; k++) {
+        w = HD_DATA[k]; gsub(/\\\$/, "", w)
+        if ((w = carries(kit_lift(w, 1, 0, 0), 0)) != "") return "sends " w " in a request body"
+      }
+  }
+  if ((nf || piped) && (w = beside(q, m)) != "") return "sends a file or piped input, and also handles " w
+  # xargs, find -exec and @$(ls …): the files are the ones another command names.
+  for (k = 1; k <= nf && BF[k] !~ /\{\}|\$__X/; k++) ;
+  if ((k <= nf || STG[g] ~ /(^|[ \t\/])xargs[ \t]/) && (w = named(m)) != "")
+    return "uploads the files another command names, \"" as_typed(w) "\" among them"
+  return ""
+}
+
+# requests — every curl and wget of the command: a secret file in its body is denied, one that
+# carries secret material asks, and from Medium so does any other body.
+function requests(text,   m, q, g, nstg, STG, n, T, c0, ci, i, j, tok, name, val, have, rest, ch, c, f, nw, W, h, v, why, \
+                  body, inline, src, secret, expand, dest, BT, nb, BF, nf, piped, quoted, bexpand, far, other, get, cfg, vi) {
+  OF_FILE = "the contents of a secret file"; OF_PACK = "an archive it builds"; CARRY_LEFT = 262144
+  SENDS = "curl|wget|[\"\047\\\\$]"      # a curl or wget, or a word that quoting can spell one in
+  if (text !~ SENDS) return
+  split("", BT); split("", BF)         # arrays from here on, whatever reads them first
+  m = lifted(text)
+  if (KIT_DEEP) { print "KITDEEP the command nests shell code too deeply to read"; exit }
+  held(m)
+  for (q = 1; q <= m; q++) {
+    if (LST[q] !~ SENDS) continue
+    nstg = split(LST[q], STG, /\002/); nstg = unwrap(STG, nstg)
+    for (g = 1; g <= nstg; g++) {
+      n = tokenize(literal_dollars(STG[g]), T); if (n == 0) continue
+      c0 = cmdword(T, n)
+      if (!is_sender(c0)) continue     # <- prose can never reach here
+      ci = CWI
+
+      body = 0; inline = 0; src = ""; secret = ""; expand = 0; dest = ""
+      # nb texts and nf files in the body, piped for standard input.  quoted is a `$` in '…',
+      # bexpand an expansion in the body.  far is a destination off this machine, other one
+      # that is no Solana RPC host.
+      nb = 0; nf = 0; piped = 0; quoted = 0; bexpand = 0; far = 0; other = 0; get = 0; cfg = 0; vi = 0
+      for (i = ci + 1; i <= n; i++) {
+        tok = T[i]; name = ""; val = ""; have = 0
+
+        if (tok ~ /^--[A-Za-z]/) {
+          name = tok; sub(/^--/, "", name)
+          if (name ~ /=/) { val = name; sub(/^[^=]*=/, "", val); sub(/=.*$/, "", name); have = 1 }
+          else if (i < n) { val = T[i+1]; have = 1; if (cls(name) != "") vi = i + 1 }
+          if (name == "get") get = 1
+        } else if (c0 == "curl" && tok ~ /^-[A-Za-z]/) {     # none of wget's short options is a body
+          rest = tok; sub(/^-/, "", rest); j = 1
+          while (j <= length(rest)) {
+            ch = substr(rest, j, 1)
+            if (cls(ch) != "") { name = ch; val = substr(rest, j + 1); if (val == "" && i < n) { val = T[i+1]; vi = i + 1 } have = 1; break }
+            # An option that takes a value ends the run: the T in -XPOST is no -T.
+            if (ch !~ /[A-Za-z]/ || index("AbcCDeEmoPQrtuUwxXyYz", ch)) break
+            if (ch == "G") get = 1
+            j++
+          }
+        }
+
+        if (have && (c = cls(name)) != "") {
+          if (c == "HDR" && val !~ /^@/) { if (val ~ /\$/) expand = 1 }
+          else if (c == "LIT" || (c == "DATA" && val !~ /^@/ && val !~ /=@/ && val !~ /=</)) {
+            body = 1; inline = 1
+            if (val ~ /\$/) { expand = 1; bexpand = 1 }
+            if (name != "url-query") BT[++nb] = val
+          } else {
+            body = 1; f = val
+            if (c == "DATA") sub(/^.*[@<]/, "", f); else sub(/^@/, "", f)
+            nw = 1; W[1] = f
+            if (name == "F" || name == "form") {
+              # `f=@a.png,b.png;type=image/png` is two files, and the rest is no path.
+              sub(/;.*$/, "", f); nw = split(f, W, ",")
+            } else if (c == "DATA" && name != "data-urlencode" && val !~ /^@/) BT[++nb] = val
+            for (j = 1; j <= nw; j++) {
+              f = W[j]
+              if (f == "-" || f == ".") { src = "stdin"; piped = 1; continue }
+              # What a substitution prints has no name: High denies that body, as one it cannot read.
+              if (src == "" && f !~ /^\$__X/) src = f
+              if (arg_is_secret(f)) secret = f
+              BF[++nf] = f
+            }
+            if (name == "K" || name == "config") cfg = 1
+          }
+        }
+        if (tok ~ /\$/) expand = 1
+        if (tok ~ /\007/) quoted = 1
+        if (tok ~ /^<<</) BT[++nb] = (tok == "<<<" && i < n) ? T[i+1] : tok
+        if (dest == "" && tok !~ /^-/) { h = url_host(tok); if (h != "") dest = h }
+        if (i != vi && tok !~ /^-/) {
+          h = url_host(tok)
+          if (h == "") { if (tok ~ /^\$|:\/\//) far = other = 1 }
+          else { if (!loopback(h)) far = 1; if (!rpc_host(h)) other = 1 }
+        }
+      }
+      # At High any `$` counts, one that '…' quotes too.
+      if (quoted && MAXCLASS >= 3) expand = 1
+
+      if (secret != "") { print "DENY request body is sourced from a secret file: " as_typed(secret); exit }
+      # Nothing secret leaves with a GET's parameters, a request to this machine, or an inline
+      # body for a Solana RPC host, whose token accounts and keys are public.
+      why = ""
+      if (body && (far || dest == "") && (nf || piped || !(get || (dest != "" && !other))))
+        why = cfg ? "takes its options, and so its body, from a file this guard does not read" \
+                  : request_why(q, g, m, STG, BT, nb, BF, nf, piped)
+      # ASK2 is a deny at High; every other verdict here is an ask, held by pend.  Relaxed asks
+      # only about secret material.
+      if (MAXCLASS >= 3 && body && src == "" && !inline && !safe_host(dest)) { print "ASK2 sends a request body"; exit }
+      if (why != "")                    pend("ASK0 " why)
+      else if (MAXCLASS < 2)            continue
+      else if (body && src == "stdin")  pend("ASK1 uploads piped stdin as a request body")
+      else if (body && src != "")       pend("ASK1 uploads file \"" as_typed(src) "\" as a request body")
+      else if (body && inline) {
+        if (bexpand)                    pend("ASK1 sends an expanded value as a request body")
+        else if (MAXCLASS >= 3 && expand) pend("ASK1 sends a request body beside an expanded value")
+        else if (!safe_host(dest)) {
+          v = "ASK2 sends an inline request body to " (dest == "" ? "an unparsed destination" : dest)
+          if (MAXCLASS >= 3) { print v; exit }
+          pend(v)
+        }
+      }
+      else if (body && !safe_host(dest)) pend("ASK2 sends a request body")
+      else if (expand && MAXCLASS >= 3) pend("ASK3 an expansion rides in the request (possible GET-smuggled body)")
+    }
+  }
 }
 
 # ---- cmdword, on the shared tokenizer.
@@ -819,7 +1185,8 @@ function genv_why(v) {
 # approved prompt runs the whole Bash call, so an ask printed first used to
 # shadow a deny later in the same command: `curl -X POST -d @body.json …;
 # curl -d @.env …` asked about the first upload and never reached the second.
-function pend(v) { if (PEND == "") PEND = v }
+# One about secret material goes before the rest: it is the one that decides.
+function pend(v) { if (PEND == "" || (v ~ /^ASK0 / && PEND !~ /^ASK0 /)) PEND = v }
 
 # ---- gh api writes to the endpoints the gh subcommand denies cover (#159) ----
 #
@@ -1209,7 +1576,7 @@ END {
   # a file still runs while the file is written.
   text = hd_strip(kit_shell_text(raw, 0), 0)
 
-  gtext = split_cmd(gh_placeholders(text))
+  gtext = split_cmd(gh_placeholders(text)); plain = text
   text = split_cmd(text)
   # A regex, not "\001": the awk macOS ships splits on newline as well when the
   # separator is a one-character string, so a newline inside a quoted argument
@@ -1310,77 +1677,9 @@ END {
     }
     if (sender && leak != "") { print "DENY a secret file (" unmark(leak) ") is read into a network command in the same statement"; exit }
 
-    # ---- pass 2: curl/wget flag analysis
-    for (g = 1; g <= nstg; g++) {
-      n = tokenize(STG[g], T); if (n == 0) continue
-      if (!is_sender(cmdword(T, n))) continue     # <- prose can never reach here
-      ci = CWI
-
-      body = 0; inline = 0; src = ""; secret = ""; expand = 0; dest = ""
-      for (i = ci + 1; i <= n; i++) {
-        tok = T[i]; name = ""; val = ""; have = 0
-
-        if (tok ~ /^--[A-Za-z]/) {
-          name = tok; sub(/^--/, "", name)
-          if (name ~ /=/) { val = name; sub(/^[^=]*=/, "", val); sub(/=.*$/, "", name); have = 1 }
-          else if (i < n) { val = T[i+1]; have = 1 }
-        } else if (tok ~ /^-[A-Za-z]/) {
-          rest = tok; sub(/^-/, "", rest); j = 1
-          while (j <= length(rest)) {
-            ch = substr(rest, j, 1)
-            if (cls(ch) != "") { name = ch; val = substr(rest, j + 1); if (val == "" && i < n) val = T[i+1]; have = 1; break }
-            if (ch !~ /[A-Za-z]/) break
-            j++
-          }
-        }
-
-        if (have && (c = cls(name)) != "") {
-          if (c == "FILE") {
-            body = 1; f = val; sub(/^@/, "", f)
-            if (f == "-") src = "stdin"
-            else { if (src == "") src = f; if (arg_is_secret(f)) secret = f }
-          } else if (c == "DATA") {
-            body = 1
-            if (val ~ /^@/ || val ~ /=@/ || val ~ /=</) {
-              f = val; sub(/^.*[@<]/, "", f)
-              if (f == "-") src = "stdin"
-              else { if (src == "") src = f; if (arg_is_secret(f)) secret = f }
-            } else inline = 1
-            if (val ~ /\$/) expand = 1
-          } else if (c == "LIT") {
-            body = 1; inline = 1
-            if (val ~ /\$/) expand = 1
-          } else if (c == "HDR") {
-            if (val ~ /^@/) {
-              body = 1; f = val; sub(/^@/, "", f)
-              if (f == "-") src = "stdin"
-              else { if (src == "") src = f; if (arg_is_secret(f)) secret = f }
-            } else if (val ~ /\$/) expand = 1
-          }
-        }
-        if (tok ~ /\$/) expand = 1
-        if (dest == "" && tok !~ /^-/) { h = url_host(tok); if (h != "") dest = h }
-      }
-
-      if (secret != "") { print "DENY request body is sourced from a secret file: " unmark(secret); exit }
-      # ASK2 is a deny at High; every other verdict here is an ask, held by pend.
-      if (body && src == "stdin")       pend("ASK1 uploads piped stdin as a request body")
-      else if (body && src != "")       pend("ASK1 uploads file \"" unmark(src) "\" as a request body")
-      else if (body && inline) {
-        if (expand)                     pend("ASK1 sends an expanded value as a request body")
-        else if (MAXCLASS >= 2 && !safe_host(dest)) {
-          v = "ASK2 sends an inline request body to " (dest == "" ? "an unparsed destination" : dest)
-          if (MAXCLASS >= 3) { print v; exit }
-          pend(v)
-        }
-      }
-      else if (body && MAXCLASS >= 2 && !safe_host(dest)) {
-        if (MAXCLASS >= 3) { print "ASK2 sends a request body"; exit }
-        pend("ASK2 sends a request body")
-      }
-      else if (expand && MAXCLASS >= 3) pend("ASK3 an expansion rides in the request (possible GET-smuggled body)")
-    }
   }
+  # ---- pass 2: the body of every curl and wget
+  requests(plain)
   # Nothing denied: the first ask held back, if any.
   if (PEND != "") print PEND
 }

@@ -722,6 +722,55 @@ function kit_payloads(text, P, np,   ns, S, k, ng, G, g, n, T, p) {
   return np
 }
 
+# ---------------------------------------------------------------- substitutions as words
+
+# kit_lift — s from i as the shell reads it, up to the `)` that closes it when inner is set:
+# without comments, and with one word, $__X<n>__, where a `$(…)`, a `…` or a `<(…)` stood, so the
+# words behind one stay in the command.  split_cmd makes it a stage of its own, and `solana
+# transfer "$(cat to | head -1)" 1 -um` lost its flag, as `curl -d "t=$(date)&k=$K" host` did
+# its host.  What stood there is BODY[n], read the same way, n up to NB; one inside another has
+# the lower number.  With marks set, parentheses and `&&` `||` become statements of their own
+# (OPEN, CLOSE, ARR for NAME=( … ), AND and OR, which the caller sets), for a reader that follows
+# subshells.  Substitutions nested past 64 levels set KIT_DEEP: awk keeps a stack frame for each.
+function kit_lift(s, i, inner, marks, d,   out, L, c, c2, q, p, j, b, K) {
+  out = ""; L = length(s); q = 0; p = "\n"; K = ""
+  if (d > 64) { KIT_DEEP = 1; LEND = L; return "" }
+  for (; i <= L; i++) {
+    c = substr(s, i, 1); c2 = substr(s, i, 2)
+    if (c == "\\") { out = out c2; i++; p = "x"; continue }
+    if (c2 == "$(" || (!q && (c2 == "<(" || c2 == ">("))) {
+      b = kit_lift(s, i + 2, 1, marks, d + 1); BODY[++NB] = b; i = LEND; out = out "$__X" NB "__"; p = "x"; continue
+    }
+    if (c == "`") {
+      j = kit_bt_end(s, i); b = kit_lift(kit_bt_body(substr(s, i + 1, j - i - 1)), 1, 0, marks, d + 1)
+      BODY[++NB] = b; i = j; out = out "$__X" NB "__"; p = "x"; continue
+    }
+    if (c == "\"") { q = !q; out = out c; p = "x"; continue }
+    if (q) { out = out c; continue }
+    if (c2 == "$" SQ) { kit_ansi_end(s, i + 1); out = out substr(s, i, KA_END - i + 1); i = KA_END; p = "x"; continue }
+    if (c == SQ) {
+      j = index(substr(s, i + 1), SQ); if (!j) j = L - i
+      out = out substr(s, i, j + 1); i += j; p = "x"; continue
+    }
+    if (c == "#" && index(" \t\n;&|()", p)) {
+      j = index(substr(s, i), "\n"); if (!j) { i = L; break }
+      i += j - 2; continue
+    }
+    if (c == "(") {
+      # NAME=( … ) is an array's words, not a subshell.
+      if (p == "=") { K = K "a"; out = out (marks ? "\001" ARR "\001" : c) } else { K = K "g"; out = out (marks ? "\001" OPEN "\001" : c) }
+      p = c; continue
+    }
+    if (c == ")") {
+      if (K == "" && inner) { LEND = i; return out }
+      out = out (!marks ? c : "\001" ((K ~ /a$/) ? "" : CLOSE "\001")); K = substr(K, 1, length(K) - 1); p = c; continue
+    }
+    if (c2 == "&&" || c2 == "||") { out = out (marks ? "\001" ((c == "&") ? AND : OR) "\001" : c2); i++; p = c; continue }
+    out = out c; p = c
+  }
+  LEND = i; return out
+}
+
 # ---------------------------------------------------------------- heredocs
 
 # kit_hd_delim — the delimiter word at s, which begins at a `<<` an operator scan
@@ -1058,7 +1107,8 @@ function kit_raw() { return NR ? kit_cat(KIT_RAW, NR, "\n") "\n" : "" }
 # \<newline>--force` and `then npm publish` in `bash <<'EOF'` met no anchored
 # pattern, and a document heredoc inside one read as commands.  An interpreter's
 # body becomes the includer's hd_interp_line text.  An unquoted body that is data
-# leaves its substitutions, across lines (kit_hd_subst).  Any other body is
+# leaves its substitutions, across lines (kit_hd_subst), and its lines as written in
+# HD_DATA[1..HD_DN], since what it expands is sent with it.  Any other body is
 # dropped.  A body the input ends inside still runs, as bash warns and reads it to
 # the end, so it is reduced the same way.
 function hd_strip(raw, kw,   T, tn, delim, dash, mode, who, B, bn, nl, L, k, l, s, np, j, at, q) {
@@ -1071,7 +1121,7 @@ function hd_strip(raw, kw,   T, tn, delim, dash, mode, who, B, bn, nl, L, k, l, 
       if (kit_hd_end(l, delim, dash)) { T[++tn] = hd_close(mode, kit_cat(B, bn, ""), kw); delim = ""; continue }
       if (mode == "shell") B[++bn] = l "\n"
       else if (mode == "interp") { s = hd_interp_line(who, l); if (s != "") T[++tn] = s "\n" }
-      else if (mode == "subst") { s = kit_hd_subst(l); if (s != "") T[++tn] = s "\n" }
+      else if (mode == "subst") { HD_DATA[++HD_DN] = l; s = kit_hd_subst(l); if (s != "") T[++tn] = s "\n" }
       continue
     }
     np = kit_hd_ops(l, q); q = KH_QEND; at = 0

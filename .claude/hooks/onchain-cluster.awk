@@ -54,51 +54,6 @@ function hd_interp_line(w, l) { gsub(/["\047]/, "", l); gsub(/[][,]/, " ", l); r
 
 function fact(kind, note, val) { print kind "|" note "|" val }
 
-# ---------------------------------------------------------------- the text
-
-# lift — s from i as the shell reads it, up to the `)` that closes it when inner is set:
-# without comments, and with one word, $__X<n>__, where a `$(…)`, a `…` or a `<(…)` stood,
-# so the words behind one stay in the command.  split_cmd makes it a stage of its own, and
-# `solana transfer "$(cat to | head -1)" 1 -um` lost its flag.  What stood there is
-# BODY[n].  Parentheses and `&&` `||` become statements of their own, for walk().
-function lift(s, i, inner,   out, L, c, c2, q, p, j, b, K) {
-  out = ""; L = length(s); q = 0; p = "\n"; K = ""
-  for (; i <= L; i++) {
-    c = substr(s, i, 1); c2 = substr(s, i, 2)
-    if (c == "\\") { out = out c2; i++; p = "x"; continue }
-    if (c2 == "$(" || (!q && (c2 == "<(" || c2 == ">("))) {
-      b = lift(s, i + 2, 1); BODY[++NB] = b; i = LEND; out = out "$__X" NB "__"; p = "x"; continue
-    }
-    if (c == "`") {
-      j = kit_bt_end(s, i); b = lift(kit_bt_body(substr(s, i + 1, j - i - 1)), 1, 0)
-      BODY[++NB] = b; i = j; out = out "$__X" NB "__"; p = "x"; continue
-    }
-    if (c == "\"") { q = !q; out = out c; p = "x"; continue }
-    if (q) { out = out c; continue }
-    if (c2 == "$" SQ) { kit_ansi_end(s, i + 1); out = out substr(s, i, KA_END - i + 1); i = KA_END; p = "x"; continue }
-    if (c == SQ) {
-      j = index(substr(s, i + 1), SQ); if (!j) j = L - i
-      out = out substr(s, i, j + 1); i += j; p = "x"; continue
-    }
-    if (c == "#" && index(" \t\n;&|()", p)) {
-      j = index(substr(s, i), "\n"); if (!j) { i = L; break }
-      i += j - 2; continue
-    }
-    if (c == "(") {
-      # NAME=( … ) is an array's words, not a subshell.
-      if (p == "=") { K = K "a"; out = out "\001" ARR "\001" } else { K = K "g"; out = out "\001" OPEN "\001" }
-      p = c; continue
-    }
-    if (c == ")") {
-      if (K == "" && inner) { LEND = i; return out }
-      out = out "\001" ((K ~ /a$/) ? "" : CLOSE "\001"); K = substr(K, 1, length(K) - 1); p = c; continue
-    }
-    if (c2 == "&&" || c2 == "||") { out = out "\001" ((c == "&") ? AND : OR) "\001"; i++; p = c; continue }
-    out = out c; p = c
-  }
-  LEND = i; return out
-}
-
 # ---------------------------------------------------------------- words
 
 # expand — w with each variable the command itself set to plain text, once, read as its
@@ -251,7 +206,7 @@ function stage(st, how,   n, T, Q, c, ci, i, w, k, prog, apu, own, home, dir, s,
   # A code string is a text of its own, under the same reading.
   if (kit_code_hint(st) && (k = kit_inline_code(T, n)) > 0) {
     w = unmark((KIC_CODE == "") ? T[k] : KIC_CODE)
-    run(lift(hd_strip(kit_shell_text(w, 0), 0), 1, 0), base(T[first_word(T, n)]) == "eval")
+    run(kit_lift(hd_strip(kit_shell_text(w, 0), 0), 1, 0, 1), base(T[first_word(T, n)]) == "eval")
   }
   CWI = 0; c = cmdword_x(T, n, 1, 1); ci = (c == "") ? n + 1 : CWI
   # An assignment in front of a command is that command's alone, unless the command is a
@@ -268,7 +223,7 @@ function stage(st, how,   n, T, Q, c, ci, i, w, k, prog, apu, own, home, dir, s,
   # An interpreter's heredoc follows its command line as text of its own.
   if (CODE && c !~ DATA && st ~ /Anchor\.toml/) fact("file", "", "anchor")
   if (c == "") return
-  if (c == "trap" && ci < n && T[ci + 1] !~ /^-/) run(lift(hd_strip(kit_shell_text(unmark(T[ci + 1]), 0), 0), 1, 0), 0)
+  if (c == "trap" && ci < n && T[ci + 1] !~ /^-/) run(kit_lift(hd_strip(kit_shell_text(unmark(T[ci + 1]), 0), 0), 1, 0, 1), 0)
 
   # The CLI itself, or behind a runner this file does not know: `varlock run -- anchor
   # deploy`, `retry solana …`.  Never in the words of a command that only names one.
@@ -415,6 +370,6 @@ END {
   # Nested code is read where it runs, and bounded as onchain-guard.awk's normaliser bounds
   # it, which refuses the command past that.  A `$(…)` inside another counts as a level.
   KIT_MAXDEPTH += 4; LEFT = 8 * length(raw) + 4096
-  walk(lift(hd_strip(kit_shell_text(raw, 0), 0), 1, 0))
+  walk(kit_lift(hd_strip(kit_shell_text(raw, 0), 0), 1, 0, 1))
   if (!KIT_DEEP) print "ok"
 }
