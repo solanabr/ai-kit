@@ -14,9 +14,9 @@
 #      machine's default cluster instead of the one being deployed to.
 #   3. It is headless-aware.  The old hook returned `ask` for every on-chain
 #      write on every cluster, which is an unconditional failure under -p.
-#      Now: devnet, testnet and localnet asks go silent with no interactive
-#      user, and mainnet — or a cluster the hook cannot identify — denies
-#      instead of slipping through.
+#      Now, with no interactive user, mainnet, or a cluster the hook cannot
+#      identify, is denied unless CONFIRM_MAINNET is set, and Medium and High
+#      deny the rest of what they ask about (lib-headless.sh).
 #
 # A write to an identified devnet, testnet or local validator spends test SOL, so Relaxed has
 # nothing to ask about.  Medium and High ask on every cluster, and High denies mainnet.
@@ -532,7 +532,7 @@ case $TIER in
     [ "$LEVEL" -lt 3 ] ||
       kit_deny "$HARD, burn or close $WHERE If the user wants it, they run it themselves outside Claude."
     worst value
-    [ "$LEVEL" -lt 3 ] || { kit_known_headless && kit_confirmed mainnet; } ||
+    [ "$LEVEL" -lt 3 ] || { kit_is_headless && kit_confirmed mainnet; } ||
       kit_deny "transfer of SOL, or of a nonce account's funds or authority, $WHERE If the user wants it, they run it themselves outside Claude."
     [ "$TIER" = "relaxed" ] || exit 0
     ;;
@@ -547,18 +547,20 @@ case $LEVEL in
     kit_gate mainnet "$WMSG"
     ;;
   3)
-    # A cluster nobody could name.  Interactive, an ask.  Known to be headless, the
-    # ask would go silent and the write would run on what may well be mainnet, so
-    # it takes mainnet's path: denied at High, below High unless CONFIRM_MAINNET=1
-    # (#307).  When headless cannot be established, kit_gate asks — which a real
-    # headless run treats as a refusal, so it never runs unprompted either.
-    if [ "$TIER" = "high" ] && kit_known_headless; then
+    # A cluster nobody could name.  Interactive, an ask.  Headless, the write may
+    # well be one to mainnet, so it takes mainnet's path: denied at High, below High
+    # unless CONFIRM_MAINNET=1 (#307).
+    if [ "$TIER" = "high" ] && kit_is_headless; then
       kit_deny "$WMSG At the High firewall tier a write to a cluster that may be mainnet is denied with no interactive user; drop to Medium or run it yourself."
     fi
     kit_gate mainnet "$WMSG"
     ;;
   # Devnet, testnet or a local validator: test SOL, so day-to-day work, and Relaxed says
-  # nothing.  Medium and High ask.
-  1 | 2) [ "$TIER" = "relaxed" ] || kit_ask "$WMSG" ;;
+  # nothing.  Medium and High ask.  A headless run that may write to mainnet may write here.
+  1 | 2)
+    [ "$TIER" != "relaxed" ] || exit 0
+    [ "$TIER" != "medium" ] || ! kit_is_headless || ! kit_confirmed mainnet || exit 0
+    kit_ask "$WMSG"
+    ;;
 esac
 exit 0

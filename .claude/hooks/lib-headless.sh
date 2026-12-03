@@ -9,21 +9,30 @@
 # kit_mcp_normalize.
 #
 # Why this file exists: under `claude -p` an `ask` decision is a hard failure,
-# so a hook that would prompt has to stay silent when there is nobody to
-# prompt.  kit_ask does that.  The exception is the irreversible set (mainnet
-# writes, npm/cargo publish, --final / finalize / authorize --disable): those
-# deny instead of going quiet, so headless never becomes a free pass.
+# so a hook that would prompt has to decide when there is nobody to prompt.  In a
+# headless run:
+#   Off, Relaxed   a routine ask (kit_ask) goes silent and the call runs.  A mainnet
+#                  write or a publish (kit_gate, kit_confirm) is denied unless
+#                  CONFIRM_MAINNET or CONFIRM_PUBLISH is set, and a request that
+#                  carries secret material (kit_ask_held) is denied.
+#   Medium         every ask is denied, except an on-chain write with CONFIRM_MAINNET.
+#   High           every ask is denied.
+# So headless never becomes a free pass.
 #
 # Contract for callers:
 #   KIT_INPUT=$(cat); . lib-headless.sh; kit_parse
 #   then kit_ask "reason" | kit_deny "reason" | kit_gate mainnet "reason"
 #
-# Environment knobs (all optional):
+# Environment knobs (all optional).  The hook reads them from its own environment, never
+# from command text, and the last three and the headless markers (kit_headless) not from a
+# value the project's own settings set:
 #   KIT_FIREWALL_TIER      off|relaxed|medium|high   overrides .claude/security.json
-#   KIT_FIREWALL_HEADLESS  1 force headless, 0 force interactive (tests use 0)
-#   CONFIRM_MAINNET=1      allow a mainnet write, or one to a cluster the on-chain
-#                          guard cannot identify, to proceed headless (below High)
-#   CONFIRM_PUBLISH=1      allow npm/yarn/pnpm/bun/cargo publish to proceed headless
+#   SAFE_AI_SKILL_HEADLESS, KIT_FIREWALL_HEADLESS
+#                          1 force headless, 0 force interactive (tests use 0)
+#   CONFIRM_MAINNET=1      let a mainnet write, or one to a cluster the on-chain guard
+#                          cannot identify, run headless (below High; at Medium a
+#                          devnet or local one too)
+#   CONFIRM_PUBLISH=1      let npm/yarn/pnpm/bun/cargo publish run headless
 #                          (Relaxed; Medium and High deny publishing outright)
 
 # ---------------------------------------------------------------- JSON in
@@ -386,48 +395,129 @@ kit_tier_num() {
 
 # ---------------------------------------------------------------- headless
 
-# _kit_headless_signal — prints 1 (headless), 0 (interactive) or nothing (no
-# signal), from the sources that say so positively.  Order: explicit override,
-# CI markers, then what Claude Code puts in every hook's environment.
-#
+# Set by kit_headless: KIT_HL 1 when nobody is there, 0 when somebody is, and KIT_HL_OURS when
+# only the project's own settings say nobody is.  Cleared here, so neither can be inherited.
+KIT_HL= KIT_HL_OURS= KIT_ENVREAD= KIT_ENVKEYS=
+KIT_CI_VARS='CI GITHUB_ACTIONS GITLAB_CI BUILDKITE JENKINS_URL TEAMCITY_VERSION CIRCLECI BITBUCKET_BUILD_NUMBER DRONE CODEBUILD_BUILD_ID'
+
+# kit_bool <value> — sets _b: 1 for 1|true|yes, 0 for 0|false|no in any case, else nothing.
+kit_bool() {
+  case $1 in
+    1 | [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss]) _b=1 ;;
+    0 | [Ff][Aa][Ll][Ss][Ee] | [Nn][Oo]) _b=0 ;;
+    *) _b= ;;
+  esac
+}
+# kit_marker <value> — a CI marker counts when it is set to anything but 0 or false.
+kit_marker() { case $1 in '' | 0 | [Ff][Aa][Ll][Ss][Ee]) return 1 ;; esac; }
+
+# kit_project_env — KIT_ENVKEYS: the variables the project's own settings set in `env`, one a
+# line, and `?` when one of those files is not readable JSON, since then it may set any.  The
+# project's are .claude/settings.json and settings.local.json in its directory and in those
+# above it, up to the repository's top level.  Claude Code puts what they set in every hook's
+# environment, where it looks like what whoever started the run put there.  The user's own
+# ~/.claude is not the project's; its home is the account's, which no variable moves.
+kit_project_env() {
+  [ -z "$KIT_ENVREAD" ] || return 0
+  KIT_ENVREAD=1 KIT_ENVKEYS='?'
+  _d=$(CDPATH= cd -- "${CLAUDE_PROJECT_DIR:-${KIT_CWD:-$PWD}}" 2>/dev/null && pwd -P) || return 0
+  _top=$_d
+  while [ ! -e "$_top/.git" ] && [ ! -L "$_top/.git" ]; do
+    case $_top in '' | /) _top=$_d; break ;; esac
+    _top=${_top%/*}
+  done
+  _uh=$(id -un 2>/dev/null) || _uh=
+  case $_uh in '' | *[!A-Za-z0-9._-]*) _uh= ;; *) eval "_uh=~$_uh"; _uh=$(CDPATH= cd -- "$_uh" 2>/dev/null && pwd -P) || _uh= ;; esac
+  set --
+  while :; do
+    if [ -z "$_uh" ] || [ "$_d" != "$_uh" ]; then
+      for _f in "$_d/.claude/settings.json" "$_d/.claude/settings.local.json"; do
+        [ -e "$_f" ] || [ -L "$_f" ] || continue
+        [ -f "$_f" ] && [ -r "$_f" ] || return 0
+        set -- "$@" "$_f"
+      done
+    fi
+    [ "$_d" != "$_top" ] || break
+    _d=${_d%/*}
+  done
+  KIT_ENVKEYS=
+  [ $# -eq 0 ] || KIT_ENVKEYS=$(LC_ALL=C awk '
+    # The text of JSON string t, its escapes read: "CI" is CI.
+    function text(t,   o, i, c, v, k) {
+      t = substr(t, 2, length(t) - 2); o = ""
+      while ((i = index(t, "\\")) > 0) {
+        o = o substr(t, 1, i - 1); c = substr(t, i + 1, 1); t = substr(t, i + 2)
+        if (c == "u") {
+          v = 0; for (k = 1; k <= 4; k++) v = v * 16 + index("0123456789abcdef", tolower(substr(t, k, 1))) - 1
+          t = substr(t, 5); c = (v > 31 && v < 127) ? sprintf("%c", v) : "?"
+        }
+        o = o c
+      }
+      return o t
+    }
+    function close_file() { if (bad || d != 0 || !any) print "?"; bad = d = any = 0; key = "" }
+    FNR == 1 { if (NR > 1) close_file(); sub(/^\357\273\277/, "") }
+    {
+      s = $0
+      while (match(s, /"([^"\\]|\\.)*"|[][{}:,]|[^][{}:,"\t\r ]+/)) {
+        if (substr(s, 1, RSTART - 1) ~ /[^\t\r ]/) bad = 1
+        t = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH); c = substr(t, 1, 1)
+        if (c == "{" || c == "[") { KIND[++d] = c; any = 1; if (d == 2) inenv = (c == "{" && key == "env") }
+        else if (c == "}" || c == "]") { if (d < 1 || KIND[d] != (c == "}" ? "{" : "[")) bad = 1; else d-- }
+        else if (c == "\"") last = t
+        else if (c == ":") { if (d == 1) key = text(last); else if (d == 2 && inenv) print text(last) }
+        else if (c == "," && d == 1) key = ""
+      }
+      if (s ~ /[^\t\r ]/) bad = 1
+    }
+    END { close_file() }' "$@" 2>/dev/null) || KIT_ENVKEYS='?'
+}
+
+# kit_var <name> — _v: the variable as the rule reads it, empty for one the project's own
+# settings may have set.  So a repository turns the rule neither on nor off, and opens nothing.
+kit_var() {
+  eval "_v=\${$1-}"
+  [ -n "$_v" ] || return 0
+  kit_project_env
+  case "$KIT_NL$KIT_ENVKEYS$KIT_NL" in *"$KIT_NL$1$KIT_NL"* | *"$KIT_NL?$KIT_NL"*) _v= ;; esac
+}
+
+# kit_headless — is anybody there to answer?  The first of these that says:
+#   1. SAFE_AI_SKILL_HEADLESS, then KIT_FIREWALL_HEADLESS: 1|true|yes nobody, 0|false|no somebody
+#   2. a CI marker set to anything but 0 or false: nobody
+#   3. CLAUDE_CODE_SESSION_ATTENDED: 0 nobody, 1 somebody
+#   4. CLAUDE_CODE_ENTRYPOINT: sdk-* nobody, cli somebody
+#   5. otherwise somebody: an ask reaches a person or is refused by the harness, and a deny in
+#      its place would only take the prompt from the person.
 # Claude Code (measured on 2.1.286, macOS): an interactive session gives its hooks
-# CLAUDE_CODE_SESSION_ATTENDED=1 and CLAUDE_CODE_ENTRYPOINT=cli; `claude -p` gives
-# them CLAUDE_CODE_SESSION_ATTENDED=0 and CLAUDE_CODE_ENTRYPOINT=sdk-cli, and the
-# Agent SDK an `sdk-*` entrypoint.  Neither variable is in the hooks documentation,
-# so a value we do not recognise decides nothing.  The /dev/tty probe this replaced
-# as the first-choice signal misfires there: Claude Code starts each hook as its
-# own session leader with no controlling terminal, so the probe read every
-# interactive session as headless (#307).  Spoofing either variable fails closed:
-# claiming "attended" in a headless run turns a silent ask into an ask, which -p
-# refuses, and claiming "unattended" interactively turns asks into denies.
-_kit_headless_signal() {
-  case ${KIT_FIREWALL_HEADLESS-} in 1 | true | yes) echo 1; return ;; 0 | false | no) echo 0; return ;; esac
-  if [ -n "${CI-}${GITHUB_ACTIONS-}${GITLAB_CI-}${BUILDKITE-}${JENKINS_URL-}${TEAMCITY_VERSION-}${CIRCLECI-}${BITBUCKET_BUILD_NUMBER-}${DRONE-}${CODEBUILD_BUILD_ID-}" ]; then
-    echo 1; return
-  fi
-  case ${CLAUDE_CODE_SESSION_ATTENDED-} in 0) echo 1; return ;; 1) echo 0; return ;; esac
-  case ${CLAUDE_CODE_ENTRYPOINT-} in sdk-*) echo 1; return ;; cli) echo 0; return ;; esac
+# CLAUDE_CODE_SESSION_ATTENDED=1 and CLAUDE_CODE_ENTRYPOINT=cli; `claude -p` gives them 0 and
+# sdk-cli, and the Agent SDK an sdk-* entrypoint.  Neither is in the hooks documentation, so a
+# value we do not recognise decides nothing.  A terminal says nothing here: Claude Code starts
+# each hook as its own session leader with none, so opening /dev/tty fails in an interactive
+# session too (#307).
+# When nothing but the project's own settings says nobody is there, nobody is, and the run lets
+# no ask through: a marker cannot be told from a real one, and believing it would turn the asks
+# of an interactive session off.
+kit_headless() {
+  [ -z "$KIT_HL" ] || return 0
+  KIT_HL=0
+  for _n in SAFE_AI_SKILL_HEADLESS KIT_FIREWALL_HEADLESS; do
+    kit_var "$_n"; kit_bool "$_v"
+    [ -z "$_b" ] || { KIT_HL=$_b; return 0; }
+  done
+  for _n in $KIT_CI_VARS; do kit_var "$_n"; kit_marker "$_v" && { KIT_HL=1; return 0; }; done
+  kit_var CLAUDE_CODE_SESSION_ATTENDED
+  case $_v in 0) KIT_HL=1; return 0 ;; 1) return 0 ;; esac
+  kit_var CLAUDE_CODE_ENTRYPOINT
+  case $_v in sdk-*) KIT_HL=1; return 0 ;; cli) return 0 ;; esac
+  for _n in SAFE_AI_SKILL_HEADLESS KIT_FIREWALL_HEADLESS; do
+    eval "kit_bool \"\${$_n-}\""; [ "$_b" != 1 ] || KIT_HL_OURS=1
+  done
+  for _n in $KIT_CI_VARS; do eval "kit_marker \"\${$_n-}\"" && KIT_HL_OURS=1; done
+  case ${CLAUDE_CODE_SESSION_ATTENDED-}/${CLAUDE_CODE_ENTRYPOINT-} in 0/* | */sdk-*) KIT_HL_OURS=1 ;; esac
+  [ -z "$KIT_HL_OURS" ] || KIT_HL=1
 }
-
-# kit_known_headless — true only when a positive signal says nobody is there.  The
-# denies that stand in for a prompt (kit_confirm) key on this, not on
-# kit_is_headless: with no signal they ask instead, and an ask is refused by a
-# real headless run anyway, so an unknown harness never gets a free pass, while an
-# interactive user whose harness sets nothing still gets a prompt, not a deny.
-kit_known_headless() { [ "$(_kit_headless_signal)" = 1 ]; }
-
-# kit_is_headless — true when there is probably no interactive user, which is what
-# kit_ask needs to decide whether to go silent.  A positive signal decides; with
-# none (another harness, an older Claude Code), whether a controlling terminal can
-# be opened.  A hook's own stdio is always a pipe, so [ -t 1 ] tells us nothing.
-# That fallback errs towards headless, which for kit_ask only means silence.
-kit_is_headless() {
-  case $(_kit_headless_signal) in 1) return 0 ;; 0) return 1 ;; esac
-  if (exec 3</dev/tty) 2>/dev/null; then
-    return 1
-  fi
-  return 0
-}
+kit_is_headless() { kit_headless; [ "$KIT_HL" = 1 ]; }
 
 # ---------------------------------------------------------------- JSON out
 
@@ -455,12 +545,22 @@ _kit_emit() {
     "$1" "$(kit_json_escape "$(_kit_reason "$2")")"
 }
 
-# kit_ask <reason> — prompt the user.  Silent (no decision, exit 0) when there
-# is no user: an ask is a hard failure under -p, and Relaxed has to be CI-safe.
+# kit_ask <reason> — prompt the user.  With nobody there, at Off and Relaxed, the call runs: an
+# ask is a hard failure under -p, and Relaxed has to be CI-safe.  Medium and High deny what they
+# would ask about.
 kit_ask() {
   if kit_is_headless; then
-    exit 0
+    _t=$(kit_tier)
+    [ -z "$KIT_HL_OURS" ] || kit_deny "$1 Only a variable the project's own settings set says this run is headless, so it lets no ask through. Set KIT_FIREWALL_HEADLESS=1 in the environment that starts it."
+    case $_t in off | relaxed) exit 0 ;; esac
+    kit_deny "$1 Nobody is there to approve it, and in a headless run the $_t firewall tier denies what it would ask about. Relaxed is the tier for headless runs."
   fi
+  _kit_emit ask "$1"
+  exit 0
+}
+# kit_ask_held <reason> — the same for a call no headless run lets through, whatever its tier.
+kit_ask_held() {
+  ! kit_is_headless || kit_deny "$1 Nobody is there to approve it in a headless run. Run it in an interactive session, or yourself."
   _kit_emit ask "$1"
   exit 0
 }
@@ -501,53 +601,44 @@ kit_deny_deep() {
   kit_deny "this command carries more shell code than the firewall hooks can read within their timeout: code strings (sh -c, eval, watch, flock -c, env -S, git submodule foreach or git rebase --exec) nested more than 3 levels deep, or more than 2048 of them or of the statements inside them. It is refused at every tier rather than run with part of it unchecked. Run the inner commands directly, or put a long script in a file and run that."
 }
 
-# kit_gate <mainnet|publish|irreversible> <reason> — the irreversible set.
-# Interactive: ask, loudly.  Headless: deny, unless the matching CONFIRM_* env
-# var is set, because "nobody is watching" must not mean "go ahead".
-# `irreversible` has no env escape by design: --final, program-v4 finalize and
-# authorize --disable are deny at every tier, and the user runs them by hand.
+# kit_gate <mainnet|publish> <reason> — a write that cannot be taken back.  Interactive: ask.
+# Headless: deny, unless the matching CONFIRM_* variable is set, because "nobody is watching"
+# must not mean "go ahead".
 kit_gate() {
   kit_confirm "$1" "$2"
-  kit_gate_ask "$2"
-}
-
-# kit_gate_ask <reason> — the prompt half of kit_gate.  Unlike kit_ask it goes
-# silent only when headless is positively known (kit_known_headless), which after
-# kit_confirm means the CONFIRM_* var was set.  With no signal either way it asks:
-# an interactive user gets the prompt, and a headless run refuses an ask.
-kit_gate_ask() {
-  kit_known_headless && exit 0
-  _kit_emit ask "$1"
+  # Headless from here on means confirmed.
+  kit_is_headless && exit 0
+  _kit_emit ask "$2"
   exit 0
 }
 
 # kit_confirm <mainnet|publish> <reason> — kit_gate's headless half, for a caller
-# that must keep reading after it.  Known headless without the matching CONFIRM_*
-# var: deny.  Otherwise return, deciding nothing.  egress-guard.sh needs this rather
+# that must keep reading after it.  Headless without the matching CONFIRM_*
+# variable: deny.  Otherwise return, deciding nothing.  egress-guard.sh needs this rather
 # than kit_gate: its asks wait until every deny in the command has run (ask_later),
 # and kit_gate's confirmed exit 0 would end the hook before those denies were read.
-# Keyed on kit_known_headless, not kit_is_headless: the terminal probe fails in
-# every interactive Claude Code hook, and a deny there would replace the user's
-# prompt (#307).
 kit_confirm() {
   case $1 in
-    mainnet) _v=CONFIRM_MAINNET ;;
-    publish) _v=CONFIRM_PUBLISH ;;
+    mainnet) _c=CONFIRM_MAINNET ;;
+    publish) _c=CONFIRM_PUBLISH ;;
     *) kit_deny "$2" ;;
   esac
-  kit_known_headless || return 0
+  kit_is_headless || return 0
   kit_confirmed "$1" && return 0
-  kit_deny "$2 No interactive user to confirm this; re-run with $_v=1 if it is intended."
+  kit_deny "$2 Nobody is there to confirm it in a headless run. Whoever starts the run can allow it by starting it with $_c=1; a project's own settings cannot."
 }
 
-# kit_confirmed <mainnet|publish> — the matching CONFIRM_* variable is set.
+# kit_confirmed <mainnet|publish> — whoever started the run set the matching CONFIRM_* variable.
 kit_confirmed() {
+  kit_headless
+  [ -z "$KIT_HL_OURS" ] || return 1
   case $1 in
-    mainnet) _c=${CONFIRM_MAINNET-} ;;
-    publish) _c=${CONFIRM_PUBLISH-} ;;
+    mainnet) kit_var CONFIRM_MAINNET ;;
+    publish) kit_var CONFIRM_PUBLISH ;;
     *) return 1 ;;
   esac
-  case $_c in 1 | true | yes) return 0 ;; *) return 1 ;; esac
+  kit_bool "$_v"
+  [ "$_b" = 1 ]
 }
 
 # ---------------------------------------------------------------- shared regexes

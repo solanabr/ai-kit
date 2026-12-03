@@ -276,8 +276,7 @@ for FILE in "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/plugin/hooks/hooks.js
   assert_eq "no" "$(grep -q MAINNET <<<"$OUT" && echo yes || echo no)" \
     "-C pointing at devnet is not labelled MAINNET even when the default config is mainnet"
 
-  # Headless: Medium and High hard-fail on an ask by design, but an unconditional ask on
-  # every cluster made every -p run fail at Relaxed too.
+  # An unconditional ask on every cluster made every headless run fail at Relaxed.
   run "$CHAIN" "$WORK/devnet" "anchor deploy"
   assert_eq "0" "$RC" "a devnet deploy does not exit 2 (a block would hard-fail headless)"
 
@@ -745,10 +744,14 @@ for CASE in 'ctx_execute|{"language":"shell","code":"cargo build --release"}' \
     assert_eq "silent|0" "$DECISION|$RC" "headless relaxed: $TOOL is silent for ordinary work"
   done
 done
-# A devnet write asks interactively and must go quiet rather than fail a headless run.
+# A devnet write is day-to-day work at Relaxed, headless included.
 run_mcp "$M_CHAIN" relaxed mcp__context-mode__ctx_execute \
   '{"language":"shell","code":"solana program deploy --url devnet ./t.so"}' "$REPO_ROOT" 1
-assert_eq "silent|0" "$DECISION|$RC" "headless relaxed: a devnet write goes quiet instead of asking"
+assert_eq "silent|0" "$DECISION|$RC" "headless relaxed: a devnet write runs"
+# At Medium it asks, so a headless run denies it, as from Bash.
+run_mcp "$M_CHAIN" medium mcp__context-mode__ctx_execute \
+  '{"language":"shell","code":"solana program deploy --url devnet ./t.so"}' "$REPO_ROOT" 1
+assert_eq "deny" "$DECISION" "headless medium: a devnet write through ctx_execute is denied, not skipped"
 # Mainnet headless still refuses rather than slipping through, exactly as from Bash.
 run_mcp "$M_CHAIN" relaxed mcp__context-mode__ctx_execute \
   '{"language":"shell","code":"solana program deploy --url mainnet-beta ./t.so"}' "$REPO_ROOT" 1

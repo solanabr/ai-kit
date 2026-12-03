@@ -667,8 +667,8 @@ DENY_SELF_PROTECTION = [
 # the actions no mode auto-approves. A content-scoped Bash ask firing under bypass is the
 # kit's own measurement (T2, FIREWALL-SPEC.md §1.1); for these two it is the
 # documentation's word, not yet measured here. Below High an ask hard-fails
-# `claude -p`, which is why the lower tiers keep their prompts in hooks that go silent
-# headless; High is interactive-only.
+# `claude -p`, which is why the lower tiers keep their prompts in hooks, which decide for
+# themselves when nobody is there; High is interactive-only.
 #   * Workflow: one call can start up to 1,000 agents, and under bypass the run starts
 #     immediately. This puts the user in front of every workflow, whoever asked for it.
 #   * Bash(dangerouslyDisableSandbox:true): a command the sandbox blocked can be retried

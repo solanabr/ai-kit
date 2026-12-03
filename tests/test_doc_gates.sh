@@ -34,7 +34,7 @@ source "$SCRIPT_DIR/helpers.sh"
 #      literals, so a mechanism cannot be named for cover.
 #   3. A row promising an "approval prompt" must name a hook or an ask rule. Below High,
 #      permissions.ask is empty by design (an ask is a hard failure under `claude -p`, so
-#      those prompts live in hooks that go silent headless); High, interactive-only, emits
+#      those prompts live in hooks, which decide for themselves headless); High, interactive-only, emits
 #      ask rules, and each must be covered by a gate row that names an ask rule, so none
 #      can be added without the table saying what it gates. README.md's Firewall-tiers
 #      table is held to the weaker half of the same contract: every backticked literal in

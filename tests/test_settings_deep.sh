@@ -229,7 +229,7 @@ for c in "git config user.email dev@example.com" "git config --global user.name 
 done
 # Relaxed emits no ask rules at all: an ask is a hard failure under `claude -p`, and Relaxed
 # is what runs headless and in CI, so every prompt it wants is a hook returning
-# permissionDecision "ask" (see test_hooks.sh), which goes silent with no user to ask. An
+# permissionDecision "ask" (see test_hooks.sh), which decides for itself with no user to ask. An
 # earlier note here called ask unreliable; FIREWALL-SPEC.md §1.1 corrects it (a
 # content-scoped ask fires). High alone emits two, which test_firewall.sh pins.
 ASK_LEN="$(json_len '["permissions"]["ask"]')"
