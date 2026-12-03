@@ -105,7 +105,7 @@ Three tools cover the whole Cloudflare API: `docs` searches documentation, `sear
 claude mcp add phantom -- npx -y @phantom/mcp-server
 ```
 
-It acts on funds. Of its 29 tools, `solana_sign`, `solana_send`, `evm_sign` and `evm_send` land signed transactions, and `buy`, `pay`, `transfer`, `wallet_rebalance`, `withdraw_from_hyperliquid_spot` and nine `perps_*` tools move real funds. `phantom_login` keeps the session on disk, so no key sits in a config file and Phantom itself doesn't ask again before a trade. No tier denies its tools by name and the kit's own hooks don't see this server. While safe-ai-skill is enabled, it asks before a tool whose name carries a value-moving or signing verb at Relaxed and Medium, and denies it at High ([who enforces what](firewall.md#who-enforces-what)). Fund the wallet only with what you are willing to let the agent spend.
+It acts on funds. Of its 29 tools, `solana_sign`, `solana_send`, `evm_sign` and `evm_send` land signed transactions, and `buy`, `pay`, `transfer`, `wallet_rebalance`, `withdraw_from_hyperliquid_spot` and nine `perps_*` tools move real funds. `phantom_login` keeps the session on disk, so no key sits in a config file and Phantom itself doesn't ask again before a trade. No tier denies its tools by name and the kit's own hooks don't see this server. While safe-ai-skill is enabled, it asks before every one of its tools at Relaxed and Medium, reads included, and denies them at High ([who enforces what](firewall.md#who-enforces-what)). Fund the wallet only with what you are willing to let the agent spend.
 
 ## API keys
 
