@@ -259,18 +259,21 @@ check_skill() {
   [ "$named" = "$name" ] || { echo "its SKILL.md is named '$named'"; return 1; }
   why="$(apache_license "$dir/LICENSE.txt")" || { echo "no Apache-2.0 LICENSE.txt ($why)"; return 1; }
   [ -z "$(find "$dir" -type l)" ] || { echo "it contains symlinks"; return 1; }
+  # Nested skills first, then licenses, each in sorted order. find lists a directory in
+  # the filesystem's own order (hash order on ext4), so a folder holding both a denied
+  # skill and a bad license would otherwise be refused for whichever came first.
   while IFS= read -r f; do
     rel="${f#"$dir"/}"
-    if [ "$(basename "$f")" = SKILL.md ]; then
-      named="$(skill_name "$f")"
-      if has_word "$DENIED_SKILLS" "$(basename "$(dirname "$f")")" || has_word "$DENIED_SKILLS" "$named"; then
-        echo "it contains $rel, a skill the kit refuses"; return 1
-      fi
-    elif ! why="$(apache_license "$f")"; then
-      echo "its $rel is not an Apache-2.0 license ($why)"; return 1
+    named="$(skill_name "$f")"
+    if has_word "$DENIED_SKILLS" "$(basename "$(dirname "$f")")" || has_word "$DENIED_SKILLS" "$named"; then
+      echo "it contains $rel, a skill the kit refuses"; return 1
     fi
-  done < <(find "$dir" -mindepth 2 -type f \( -name SKILL.md -o -iname 'licen[cs]e*' -o -iname 'copying*' \);
-           find "$dir" -mindepth 1 -maxdepth 1 -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' \) ! -name LICENSE.txt)
+  done < <(find "$dir" -mindepth 2 -type f -name SKILL.md | LC_ALL=C sort)
+  while IFS= read -r f; do
+    rel="${f#"$dir"/}"
+    why="$(apache_license "$f")" || { echo "its $rel is not an Apache-2.0 license ($why)"; return 1; }
+  done < <({ find "$dir" -mindepth 2 -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' \);
+             find "$dir" -mindepth 1 -maxdepth 1 -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' \) ! -name LICENSE.txt; } | LC_ALL=C sort)
 }
 
 # Install upstream pack <id> into <cfg>/skills/<name>/, one folder per skill the

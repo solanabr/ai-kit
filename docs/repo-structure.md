@@ -1,124 +1,86 @@
 # Repository structure and workflow
 
-What is in the kit repository, which parts reach an installed project, and the workflow the kit expects of a change.
+What is in the kit repository, which parts reach an installed project, and how a change gets in.
 
-## Repository Structure
+## Repository layout
 
 ```
 .
-├── CLAUDE.md                    # Main hub - Claude reads this first
+├── CLAUDE.md                    # Maintainer instructions for working on the kit itself
+├── CLAUDE-solana.md             # The project instructions installs copy to CLAUDE.md
 ├── README.md                    # Install and orientation
-├── docs/                        # Full spec (this directory) — not copied by install.sh
-├── .mcp.json                    # MCP server configurations (project root)
-├── .safe-ai-skill/policy.yaml   # safe-ai-skill project policy (install.sh copies it)
-├── .env.schema                  # varlock schema for .env.example's keys (install.sh copies it)
-├── install.sh                   # One-liner installer
-├── validate.sh                  # Config integrity checker
-├── LICENSE                      # MIT
-├── tests/                       # Config integrity test suite
-├── .github/CODEOWNERS           # Maintainers whose review every change to main needs
-├── .github/dependabot.yml       # Weekly grouped PR bumping the ext/ skill pins
-├── .github/workflows/
-│   ├── ci.yml                       # PR validation
-│   ├── claude-code-review.yml       # Automatic Claude review of every PR (advisory)
-│   ├── claude.yml                   # @claude mention responder (issues/PRs)
-│   ├── install-live.yml             # Nightly un-mocked install from the one-liner, checked against the docs
-│   └── submodule-review.yml         # Flags risky content in ext/ pin bumps
-├── .github/scripts/
-│   ├── check-install.sh             # Installed tree vs README counts (used by install-live.yml)
-│   ├── codex-skill-budget.py        # Fails when Codex drops a kit skill or cuts its description (used by ci.yml)
-│   └── submodule-bump-review.sh     # Diff each bumped pack (used by submodule-review.yml)
-├── .github/templates/
-│   └── claude-code.yml              # Claude Code action template (copy into a project's own workflows/)
+├── QUICK-START.md               # Two-minute setup and usage examples
+├── FIREWALL-SPEC.md             # The verified spec behind the firewall tiers
+├── docs/                        # Full spec (this directory); never copied into a project
+├── install.sh                   # The installer
+├── validate.sh                  # Config integrity checks
+├── tests/                       # Test suite (tests/run_all.sh)
+├── plugin/                      # The Claude Code plugin: mostly symlinks into .claude/
+├── .claude-plugin/              # The stbr marketplace: the kit plugin and safe-ai-skill, pinned
+├── .mcp.json                    # Default MCP servers
+├── .env.example, .env.schema    # API key names; the varlock schema
+├── .safe-ai-skill/policy.yaml   # safe-ai-skill project policy
+├── .github/
+│   ├── workflows/               # ci, claude-code-review, claude (@claude mentions), install-live (nightly),
+│   │                            # release-installer, submodule-review, sync-skill-pins
+│   ├── scripts/                 # Helpers those workflows run
+│   ├── templates/claude-code.yml  # Claude Code action to copy into a project
+│   ├── assets/                  # README images
+│   ├── dependabot.yml           # Weekly grouped PR bumping the ext/ skill pins
+│   └── CODEOWNERS               # Maintainers whose review every change to main needs
 └── .claude/
-    ├── VERSION                  # Semver version (e.g. 2.2.0)
+    ├── VERSION, CHANGELOG.md
     ├── agents/                  # 15 specialized agents
-    ├── bin/
-    │   ├── update.sh                # In-place update from upstream
-    │   ├── kit-ref.sh               # The release tag /update fetches
-    │   ├── resync.sh                # Submodule resync script
-    │   ├── firewall.sh              # Generates a tier's permission + sandbox rules
-    │   ├── decisions.sh             # The decision record: add, supersede, in-force, export
-    │   ├── report-page.sh           # /report's and /decide's HTML pages in .claude/reports/ (no network)
-    │   └── skills.sh                # List skill packs, install extensions on demand
     ├── commands/                # 54 workflow commands
-    ├── hooks/                   # PreToolUse guards, and the decision-record hooks
-    ├── skills/                  # Progressive-loading knowledge
-    │   ├── SKILL.md                 # Unified hub routing to all skills
-    │   ├── ext/                     # External skill submodules (core: installed; others: extensions)
-    │   │   ├── solana-dev/              # Solana Foundation dev skill (core)
-    │   │   ├── auditor-skill/         # Security audit checklists + vectors (core)
-    │   │   ├── colosseum/              # Colosseum Copilot, startup research (core)
-    │   │   ├── sendai/                  # SendAI protocol skills (DeFi)
-    │   │   ├── solana-game/             # Solana game skill (Unity, PSG1)
-    │   │   ├── cloudflare/              # Cloudflare Workers, Agents SDK
-    │   │   ├── qedgen/                # QEDGen formal verification (Lean 4)
-    │   │   ├── solana-mobile/           # Mobile Wallet Adapter, Genesis Token
-    │   │   ├── vercel/                # Vercel deployment, Next.js, AI SDK
-    │   │   ├── solana-new/            # SendAI idea→launch journey skills + datasets
-    │   │   ├── jupiter/               # Official Jupiter skills (swap, lend, VRFD)
-    │   │   ├── metaplex/              # Official Metaplex (NFT, candy machine)
-    │   │   ├── magicblock/            # Official MagicBlock (Ephemeral Rollups)
-    │   │   ├── helius/                # Official Helius infra + SVM internals
-    │   │   ├── alchemy/               # Official Alchemy (Solana RPC, DAS, gRPC)
-    │   │   ├── position-manager-skill/ # CLMM LP lifecycle (Orca, Raydium, Meteora)
-    │   │   ├── content-gen-skill/      # Educational content pipeline (courses, explainers)
-    │   │   ├── writer-style-skill/     # Prose in a named author's voice
-    │   │   └── startup-builder/        # Idea, pitch, hackathon, pricing, fundraising, launch, BD
-    │   ├── skill-registry.json     # Pack tiers (core/extension) + opt-in add-on catalog
-    │   ├── skill-packs/            # Work → pack index: which extension or add-on to offer (local)
-    │   ├── token-extensions/        # Token-2022 extensions: pick, combine, create (local)
-    │   ├── backend-async.md         # Axum/Tokio patterns (local)
-    │   ├── address-lookup-tables.md # Lookup tables for the v0 fallback path (local)
-    │   ├── keeper-ops.md            # Keepers and cranks in production (local)
-    │   ├── monitoring.md            # Monitoring and alerting for a deployed program (local)
-    │   ├── csharp-unity-conventions.md # C#/Unity constraints: C# 9, global.json, async, serialization, IL2CPP (local)
-    │   └── deployment.md            # Deployment workflows (local)
-    ├── security.json            # Firewall tier in force + the exact rules it enforced
-    └── settings.json            # Sandbox, permissions, hooks, stbr marketplace + safe-ai-skill@stbr
+    ├── bin/                     # update.sh, kit-ref.sh, skills.sh, firewall.sh, decisions.sh,
+    │                            # report-page.sh, env-keys.sh, resync.sh and their helpers
+    ├── hooks/                   # Firewall guards (onchain, egress) and the decision-record hooks
+    ├── skills/
+    │   ├── SKILL.md                 # Skill hub: routes each task to the files to read
+    │   ├── ext/                     # Skill packs, one git submodule each (see docs/skill-packs.md)
+    │   ├── skill-registry.json      # Pack tiers and pins, plus the opt-in add-on catalog
+    │   ├── skill-packs/             # Local skill: maps kinds of work to packs
+    │   ├── token-extensions/        # Local skill: Token-2022 extensions
+    │   └── *.md                     # Local references: deployment, monitoring, keeper ops,
+    │                                # lookup tables, async backends, C#/Unity conventions
+    ├── security.json            # The firewall tier in force, and the rules it enforced
+    └── settings.json            # Sandbox, permissions, hooks, stbr marketplace, safe-ai-skill
 ```
 
-An install copies the named `.claude/` subdirectories (`agents`, `skills`, `commands`, `bin`, `hooks`) plus `VERSION`, `settings.json`, `security.json`, `.mcp.json`, `.safe-ai-skill/policy.yaml` (Claude Code installs only), `.env.schema` (only when absent) and `CLAUDE-solana.md` → `CLAUDE.md`. Everything else above — `docs/`, `tests/`, `install.sh`, `validate.sh`, the workflows — stays in the kit repository. The [decision record](decisions.md) is in no tree at all: it lives under each clone's git directory, where nothing is committed.
+**What reaches a project.** The installer copies `.claude/agents`, `skills`, `commands`, `bin` and `hooks`, plus `VERSION`, `settings.json`, `security.json`, `.mcp.json`, `.safe-ai-skill/policy.yaml` (Claude Code installs only), `.env.example`, `.env.schema` (only when absent) and `CLAUDE-solana.md` as `CLAUDE.md`. Skill packs arrive as plain copies, core ones plus any extensions you chose. Everything else (`docs/`, `tests/`, `install.sh`, `validate.sh`, the workflows) stays here. The [decision record](decisions.md) is in no tree: it lives under each clone's git directory.
 
-## DX Scripts
+## Scripts
 
 | Script | Purpose |
 |--------|---------|
-| `install.sh` | One-liner installer: copies config to your project (`--agents` for non-Claude tools, `--with <ids>` for skill extensions) |
-| `validate.sh` | Validates all config integrity (agents, commands, skills, settings, versioning) |
-| `tests/run_all.sh` | Runs full test suite for config validation, one suite per CPU at a time (`-j N` or `SAK_TEST_JOBS=N` to change it, `-j 1` for serial) |
+| `install.sh` | The installer: `--agents` for other tools, `--with <ids>` for extensions, `--tier` for the firewall ([install.md](install.md#install-options)) |
+| `validate.sh` | Checks config integrity: agents, commands, skills, settings, pins and versioning |
+| `tests/run_all.sh` | Runs the test suite, one suite per CPU at a time (`-j N` or `SAK_TEST_JOBS=N` to change it, `-j 1` for serial) |
 
-## GitHub Action for Team Collaboration
+## GitHub Action for your project
 
-This config includes a pre-built GitHub Action (`.github/templates/claude-code.yml`) for PR-based iteration:
+`.github/templates/claude-code.yml` lets your team iterate with Claude on pull requests:
 
-1. Add `ANTHROPIC_API_KEY` to your repository secrets
-2. Copy `.github/templates/claude-code.yml` to `.github/workflows/claude-code.yml` in your project
-3. Team members can `@claude` in PR comments
-4. Claude responds with code suggestions using this configuration
+1. Add `ANTHROPIC_API_KEY` to your repository secrets.
+2. Copy `.github/templates/claude-code.yml` to `.github/workflows/claude-code.yml` in your project.
+3. Mention `@claude` in a PR comment; it answers using this configuration.
 
-## Branch Workflow
+## Branch workflow
 
-All new work starts on a feature branch:
+All new work starts on a feature branch named `<type>/<scope>-<description>-<DD-MM-YYYY>`:
 
 ```bash
-# Format: <type>/<scope>-<description>-<DD-MM-YYYY>
 git checkout -b feat/program-vault-15-01-2026
-git checkout -b fix/frontend-auth-15-01-2026
 ```
 
-Use `/quick-commit` to automate branch creation and commits.
+`/quick-commit` creates the branch and commits for you.
 
-## Code Quality
+## Before merging
 
-Before merging, run `/diff-review` or check diff against main:
+Run `/diff-review`, or read the diff against main yourself:
 
 ```bash
 git diff main...HEAD
 ```
 
-Remove: excessive comments, abnormal try/catch blocks, verbose errors, redundant validation.
-
-Keep: legitimate security checks, non-obvious explanations, matching error patterns.
-
-Then `/pr-description` writes the PR title and body from that diff and the test output you ran.
+Remove excessive comments, needless try/catch blocks, verbose errors and redundant validation. Keep real security checks, non-obvious explanations and error handling that matches the codebase. Then `/pr-description` writes the PR title and body from the diff and the tests you ran.
