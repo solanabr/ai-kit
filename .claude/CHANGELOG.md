@@ -169,6 +169,8 @@ All notable changes to solana-ai-kit.
   - `/update`'s "enabled but not installed" notice and `/doctor`'s fix-it give the same order as one command. `/doctor` used to suggest `marketplace add`, which fails the same way.
   - When the install still fails, the installer gives the CLI's error. It used to print an empty reason, since the CLI ends its output with a blank line.
   - `docs/plugin.md`'s pinned-marketplace example names `v2.4.0`. The marketplace at `v2.1.0` does not list safe-ai-skill, and a refresh keeps a pinned marketplace on its tag.
+- **The skills router and the pack records match the pins #343 moved.** `validate.sh` failed on `main` after it.
+  - `obsidian-skills` (`b110b2f`) keeps its skills in `plugins/obsidian/skills/` now, and the router links there.
 - **The `solana-fuzz` and `mongodb` safety records match their `#326` pins, and the test now checks for a claimed-absent root `CLAUDE.md`/`AGENTS.md`.**
   - `solana-fuzz` (`ff594b8`) gained a second executable, `.githooks/commit-msg`, and a root `CLAUDE.md` — a benign no-attribution policy that asks an agent to enable that commit-msg hook via `git config core.hooksPath .githooks` (a write the kit firewall denies at every tier, so it is inert in a Claude Code session; only an `--agents` install would run it). Its record said "one executable" and "no root CLAUDE.md"; it now names both and what they do.
   - `mongodb` (`155bb9c4`): the pinned MCP server moved to `mongodb-mcp-server@<4` (latest `3.3.0`); the record said `@<3`.
