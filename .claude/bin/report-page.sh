@@ -62,7 +62,8 @@
 #   report: {"title": str, "date": str?, "summary": str | [str], "sections": [{"heading":
 #     str, "items": [<item>]}]?, "done": [<item>]?, "warnings": [<item>]?, "open": [<item>]?}
 #   <item>: str | {"text": str, "status": "PASS" | "NEEDS-FIX" | "REFUTED" | "UNVERIFIED"?,
-#     "links": [<link>]?}
+#     "links": [<link>]?, "number": int?}, where number, 1 or more, is the item's own in done,
+#     warnings or open, shown in place of its position (an item after it counts on from it)
 #   <link>: str | {"href": str, "label": str?}, where the string or href is an https URL or
 #     a path from the project root, such as "src/lib.rs:42"
 #
@@ -309,6 +310,9 @@ def item(at, it):
             err(at + ".text must be a non-empty string")
         if given(it, "status") and it["status"] not in STATUSES:
             err("%s.status must be one of %s, not %s" % (at, ", ".join(STATUSES), show(it["status"])))
+        n = it.get("number")
+        if given(it, "number") and (isinstance(n, bool) or not isinstance(n, int) or n < 1):
+            err(at + ".number must be a positive integer")
         if given(it, "links"):
             links(at, it["links"])
     elif not text(it):
@@ -455,6 +459,7 @@ function item(at, it) {
     if (given(it, 'status') && STATUSES.indexOf(it.status) < 0) {
       err(at + '.status must be one of ' + STATUSES.join(', ') + ', not ' + show(it.status));
     }
+    if (given(it, 'number') && !(Number.isInteger(it.number) && it.number > 0)) err(at + '.number must be a positive integer');
     if (given(it, 'links')) links(at, it.links);
   } else if (!text(it)) err(at + ' must be a non-empty string or an object with a text');
 }
@@ -917,6 +922,7 @@ p.links .nolink { color: var(--muted); }
 .blk[data-block="warnings"] h2 { color: var(--amber); }
 .blk[data-block="open"] h2 { color: var(--red); }
 .blk ol { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+.blk ol.wide { padding-left: 40px; }
 .blk li { min-width: 0; }
 .blk li > p.links { margin-top: 4px; }
 .blk li::marker { font: 600 13px var(--mono); color: var(--muted); }
@@ -1428,16 +1434,23 @@ emit_js() {
       app.appendChild(sec);
     });
 
-    // Done, Warnings and Open, each numbered from 1 so an item can be cited as "Open 2".
+    // Done, Warnings and Open, each numbered from 1 so an item can be cited as "Open 2", except
+    // an item that brings its own number: the one the reply gave it, which the list then shows.
     var wrap = el('section', 'blocks');
     blocks.forEach(function (b) {
-      var lis = (Array.isArray(data[b[0]]) ? data[b[0]] : []).map(function (it) { return item(it); }).filter(Boolean);
+      var lis = (Array.isArray(data[b[0]]) ? data[b[0]] : []).map(function (it) {
+        var li = item(it), n = isObj(it) ? it.number : null;
+        if (li && typeof n === 'number' && n > 0 && n % 1 === 0) li.value = n;
+        return li;
+      }).filter(Boolean);
       if (!lis.length) return;
       var div = el('div', 'blk');
       div.setAttribute('data-block', b[0]);
       div.appendChild(el('h2', null, b[1]));
       var ol = el('ol');
       lis.forEach(function (li) { ol.appendChild(li); });
+      // Three digits and more would run over the card's border.
+      if (lis.some(function (li) { return li.value > 99; })) ol.className = 'wide';
       div.appendChild(ol);
       wrap.appendChild(div);
     });

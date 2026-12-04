@@ -39,10 +39,12 @@ The question, if any: `$ARGUMENTS`; `--no-sheet` in it skips the page (below). T
 Every decision shown to the user: numbered so they answer by number, in their language, asked at the level of intent and policy rather than mechanism, and restated in full every turn until they resolve or drop it — never a pointer to an earlier message.
 
 ```text
-<n>. <id> — <the question in plain words>
+**<n>.** <id> — <the question in plain words>
    Recommend: <answer>, because <why>. Against: <the best case against>.
    Premises: <premise> [verified: <how>]; <premise> [assumed]. Reversible | One-way. Blocks: <what waits on it>.
 ```
+
+`<n>` follows the `Decision numbering:` line in the user's private instructions, else the one in the project's, else `increasing` (a plugin install brings neither). `increasing`: one sequence for the whole conversation; a new decision takes the next unused number (after a compaction, one above the highest you can still see), an open one keeps its number each time it is restated, an answered or dropped number is never reused, and open ones are listed in ascending order within each group below. `reset`: from 1 in each message. Either way, number new ones by what they block, most first, and write the number as text, as above: a Markdown list shows 3, 7, 9 as 3, 4, 5.
 
 Group them as **Needs your call**, **Decided while you were away** (one-way calls and calls against a recommendation first, then a count of the rest) and **Deferred**, with no cap. The numbered list in the last message stays the channel, with or without a page; AskUserQuestion only for at most two concrete choices at the end of the turn, after the unblocked work, mirrored in the list. A timeout, an away notice, or a reply asking to wait or explain leaves the item unanswered.
 

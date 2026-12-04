@@ -226,6 +226,17 @@ Then **restart Claude Code**: the plugin activates only after a restart.
 
 An older install may still list a `memsearch` server in `.mcp.json`; that package was never published, so it never started. `/doctor` flags it and `/update` removes it.
 
+## Decision numbering
+
+How the decisions and questions brought to you are numbered, the closing Open list included, so you can answer by number. The setting is the word after `Decision numbering:` in your project's `CLAUDE.md` (`AGENTS.md` in an `--agents` install):
+
+| Value | Numbering |
+|-------|-----------|
+| `increasing` (default) | One sequence for the whole conversation. A new item takes the next unused number, an open one keeps its number every time it is restated, and an answered or dropped number is never reused, so "7 yes" means the same item whichever message you answer. Open items are listed in ascending order |
+| `reset` | From 1 in each message |
+
+Change the word and restart Claude Code. To set it for yourself rather than the project, put a line of your own, such as `Decision numbering: reset`, in `CLAUDE.local.md` or `~/.claude/CLAUDE.md`: it overrides the project's. `/decide`, `/adversarial`, `/rundown`, `/report` and `/review-round` follow the same line, and number increasing where there is none, as in a plugin install. `/update` never rewrites your `CLAUDE.md`, so a project installed before this setting gets the line by merging the `CLAUDE.md.upstream` that `/update` leaves beside it.
+
 ## Settings the kit leaves to you
 
 `.claude/settings.json` holds the kit's security policy: the sandbox and permission rules (generated from the [firewall tier](../README.md#firewall-tiers), so change them with `/firewall`), the hooks, attribution, and the `stbr` marketplace that provides safe-ai-skill. The hooks are the session banner (which also tells Claude the RPC host, the wallet and the tier), the two firewall guards ([firewall.md](firewall.md)) and the [decision-record hooks](decisions.md#how-it-reaches-agents).
