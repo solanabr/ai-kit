@@ -228,6 +228,10 @@ SECURITY = os.path.join(TARGET, SECURITY_REL)
 #           and `Grep`, the meaning they had before v2.1.317. `Edit(*)` and `Write(*)`
 #           become `Edit(/**)`, which pre-approves edits under the project root, the
 #           reach v2.1.317 gave them. Each old form drew a warning at every session start.
+#           And SB_TOOLCHAIN_WRITE names what cargo writes in ~/.cargo in place of the whole
+#           folder: on Linux and WSL2 the sandbox puts /dev/null over a closed file that does
+#           not exist where its folder is open, and no cargo command starts with one in
+#           place of config.toml.
 RULE_SET_VERSION = 16
 # enforced.ruleIdsScope: this record lists the generated block and nothing else. Records
 # without it predate #165, when a first apply recorded the user's own rules as well.
@@ -1796,10 +1800,27 @@ SB_POLICY_FILES = [
 #     fails under the sandbox, which breaks /update and /add-skill.
 #   * a linked worktree's git common dir is outside the working tree, so submodule
 #     init needs write access to it.
-# Credentials and config.toml inside these roots stay denied: for writes, denyWrite is
-# a deny-within-allow and wins over the broader allowWrite below.
+# The default wallet inside ~/.config/solana stays denied: for writes, denyWrite is a
+# deny-within-allow and wins over the broader allowWrite below. It is the only closed file
+# in an open folder of the home (tests/test_firewall.sh). On Linux and WSL2 the sandbox puts
+# /dev/null over a closed file that does not exist, and a tool that looks for the file there
+# gets "Permission denied": cargo did for its config.toml, whatever the command. So cargo's
+# folder is open by its parts: the downloads, the locks, and what `cargo install`,
+# `cargo audit` and `cargo deny` keep beside them.
 SB_TOOLCHAIN_WRITE = [
-    "~/.cargo",
+    "~/.cargo/registry",
+    "~/.cargo/git",
+    "~/.cargo/bin",
+    "~/.cargo/.package-cache",
+    "~/.cargo/.package-cache-mutate",
+    "~/.cargo/.global-cache",
+    "~/.cargo/.global-cache-journal",
+    "~/.cargo/.crates.toml",
+    "~/.cargo/.crates2.json",
+    "~/.cargo/advisory-db",
+    "~/.cargo/advisory-db.lock",
+    "~/.cargo/advisory-db..lock",  # cargo-audit up to 0.22 spells it so
+    "~/.cargo/advisory-dbs",
     "~/.rustup",
     "~/.cache",
     "~/.cache/solana",
@@ -2303,6 +2324,15 @@ LEGACY_RULE_IDS = [
     # twins arrived in rule set 10, after #165, so a record lists them and they need no
     # entry here.
     "Bash(git -c *)",
+    # Dropped by rule set 16, and emitted by every release since the four-tier firewall.
+    # Kept as the user's, the five would go on drawing a warning at every session start,
+    # and the folder would go on keeping cargo from starting on Linux.
+    "Read(*)",
+    "Edit(*)",
+    "Write(*)",
+    "Glob(*)",
+    "Grep(*)",
+    "~/.cargo",
 ]
 
 

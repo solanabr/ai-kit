@@ -279,6 +279,25 @@ PY
 assert_eq "13 13 unscoped" "$(own_state "${DROPPED_10[@]}")" "planted: a pre-#165 record holding the 13 rules rule set 10 dropped"
 own_fw
 assert_eq "0 0 generated" "$(own_state "${DROPPED_10[@]}")" "a pre-#165 record: every rule rule set 10 dropped is removed, none kept as the user's"
+# The same for rule set 16: the five file-tool rules, and cargo's whole folder in allowWrite.
+# Every release so far wrote both and an unmarked record. Kept as the user's, the old rules
+# go on drawing a warning at every session start, and cargo goes on failing on Linux.
+DROPPED_16=("Read(*)" "Edit(*)" "Write(*)" "Glob(*)" "Grep(*)" "~/.cargo")
+python3 - "$OWN/.claude/security.json" "$OWN/.claude/settings.json" "${DROPPED_16[@]}" <<'PY'
+import json, sys
+sec_p, set_p = sys.argv[1:3]
+drop = sys.argv[3:]
+sec, s = json.load(open(sec_p)), json.load(open(set_p))
+e = sec["enforced"]
+e.pop("ruleIdsScope", None)
+e["ruleIds"] += drop
+s["permissions"]["allow"] += [r for r in drop if r.endswith("(*)")]
+s["sandbox"]["filesystem"]["allowWrite"] += [r for r in drop if r.startswith("~/")]
+json.dump(sec, open(sec_p, "w")); json.dump(s, open(set_p, "w"))
+PY
+assert_eq "6 6 unscoped" "$(own_state "${DROPPED_16[@]}")" "planted: a pre-#165 record holding the 6 entries rule set 16 dropped"
+own_fw
+assert_eq "0 0 generated" "$(own_state "${DROPPED_16[@]}")" "a pre-#165 record: every entry rule set 16 dropped is removed, none kept as the user's"
 
 # ── harvest every tier once, then assert over the four generated files ──────
 for t in $TIERS; do
@@ -1555,7 +1574,7 @@ if not sb.get('enabled') and not denies:
     print('none'); raise SystemExit      # nothing to carve out of
 allowed = ' '.join((fs.get('allowWrite') or []) + (fs.get('allowRead') or []))
 need = {
-  'cargo root': ('~/.cargo',),
+  'cargo downloads': ('~/.cargo/registry',),
   'rustup root': ('~/.rustup',),
   'solana cache': ('~/.cache/solana',),
   'solana data': ('~/.local/share/solana',),
@@ -1567,6 +1586,26 @@ print(' | '.join(k for k, toks in need.items() if not any(tok in allowed for tok
 " 2>/dev/null)"
   assert_eq "none" "$MISSING" "$t: toolchain roots, platform temp root and git common dir are carved out"
 done
+# On Linux and WSL2 the sandbox puts /dev/null over a path that may not be written and does
+# not exist, when its folder is open. cargo can't read that in place of its config.toml, so
+# no cargo command started for anyone without one. So nothing closed may lie in an open
+# folder of the home, but for the default wallet, which is meant to be out of reach.
+for t in $TIERS; do
+  assert_eq "none" "$(python3 -c "
+import json
+fs = ((json.load(open('$WORK/gen.$t.json')).get('sandbox') or {}).get('filesystem') or {})
+closed = set((fs.get('denyWrite') or []) + (fs.get('denyRead') or [])) - {'~/.config/solana/id.json'}
+opened = [w for w in (fs.get('allowWrite') or []) if w.startswith('~/') and not w.startswith('~/Library/')]
+print(' '.join(sorted(c for c in closed if '*' not in c and any(c.startswith(w + '/') for w in opened))) or 'none')" 2>/dev/null)" \
+    "$t: no closed file lies in a folder of the home that the sandbox opens for writing"
+done
+# What cargo writes there is open all the same: downloads, locks, and what cargo install,
+# cargo audit and cargo deny keep.
+assert_eq "none" "$(python3 -c "
+import json
+w = set(json.load(open('$WORK/gen.relaxed.json'))['sandbox']['filesystem']['allowWrite'])
+print(' '.join(p for p in ('registry', 'git', 'bin', '.package-cache', '.package-cache-mutate', '.crates.toml', '.crates2.json', '.global-cache', '.global-cache-journal', 'advisory-db', 'advisory-db.lock', 'advisory-db..lock', 'advisory-dbs') if '~/.cargo/' + p not in w) or 'none')" 2>/dev/null)" \
+  "relaxed: what cargo writes in ~/.cargo is open by name"
 # The carve-out must not reopen the credentials inside those roots.
 CARGO_CREDS="$(python3 -c "
 import json
