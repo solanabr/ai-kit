@@ -32,6 +32,10 @@ echo "[mcp]"
 MCP_COUNT=$(python3 -c "import json; print(len(json.load(open('$REPO_ROOT/.mcp.json'))['mcpServers']))" 2>/dev/null)
 assert_eq "4" "$MCP_COUNT" "MCP server count in mcp.json is 4"
 assert_file_contains "$REPO_ROOT/README.md" "4 MCP server" "README.md references 4 MCP servers"
+# install-live.yml runs at night and never on a PR, so a README rewrite that its check
+# cannot read has to fail here.
+CLAIM_RX="$(sed -n "s/^CLAIM=.*grep -m1 -E '\([^']*\)' README.md.*/\1/p" "$REPO_ROOT/.github/scripts/check-install.sh")"
+assert_eq "1" "$(grep -cE "$CLAIM_RX" "$REPO_ROOT/README.md" || true)" "One README.md line gives the agent, command and MCP counts, where check-install.sh reads them"
 
 # --- Every copy of those counts, not just the first one that matches ---
 # The assertions above prove *a* line carries the right number; a second line carrying a

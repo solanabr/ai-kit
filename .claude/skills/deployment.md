@@ -5,7 +5,7 @@ description: "Program deployment runbook: devnet then mainnet, verifiable builds
 
 # Deployment
 
-The runbook behind `/deploy`; `/setup-ci-cd` owns the CI workflow. Kit policy: devnet first, and mainnet only with the user's explicit go-ahead. Get that go-ahead yourself; do not rely on a tool gate to stop you. Claude Code adds one: every command below that writes a program, buffer or authority (`solana program`, `anchor deploy|upgrade`, `anchor program`) stops for the user's approval on any cluster, with the cluster it resolved in the prompt, and `--final`, `close --bypass-warning` and `program-v4 finalize` are blocked, so the user runs them. Runtimes that do not read `settings.json` (Codex, opencode) have no gate at all, so every mainnet command needs explicit confirmation first.
+The runbook behind `/deploy`; `/setup-ci-cd` owns the CI workflow. Kit policy: devnet first, and mainnet only with the user's explicit go-ahead. Get that go-ahead yourself; do not rely on a tool gate to stop you. Claude Code adds one: every command below that writes a program, buffer or authority (`solana program`, `anchor deploy|upgrade`, `anchor program`) stops for the user's approval on mainnet and on a cluster it cannot identify (at the `medium` and `high` firewall tiers, on any cluster), with the cluster it resolved in the prompt, and on mainnet `--final`, `close --bypass-warning` and `program-v4 finalize` are blocked, so the user runs them. Runtimes that do not read `settings.json` (Codex, opencode) have no gate at all, so every mainnet command needs explicit confirmation first.
 
 ## Anchor 1.x changes that affect deploys
 
@@ -19,7 +19,7 @@ The runbook behind `/deploy`; `/setup-ci-cd` owns the CI workflow. Kit policy: d
 1. `/test-rust` green, `/audit-solana` for code that holds funds, `/profile-cu` baseline recorded.
 2. `anchor build` for the IDL and types, then `solana-verify build --library-name <lib>` last. It rebuilds `target/deploy/<lib>.so` in Docker, and it is the build that `solana-verify verify-from-repo` and `anchor verify` reproduce. Any later `anchor build` or `cargo build-sbf` overwrites that file with a non-deterministic binary. Don't deploy `anchor build --verifiable` output (`target/verifiable/`): it is built in Anchor's own image, not the one the verifier uses.
 3. Record `solana-verify get-executable-hash target/deploy/<lib>.so` next to the release commit.
-4. Back up `target/deploy/<name>-keypair.json` (it is the program address) outside the repo before the first deploy.
+4. Before the first deploy, the user backs up the program keypair (it is the program address) outside the repo. Print `! cp -nv target/deploy/<name>-keypair.json <backup dir>` for them, with a directory they choose, and don't run it: safe-ai-skill refuses an agent copying key material.
 
 ## Devnet
 
@@ -141,7 +141,7 @@ An upgrade overwrites the exploited binary, and RPC serves current account state
 The workflow file comes from `/setup-ci-cd`; it needs these jobs:
 
 - build: pinned Anchor (avm) and Agave versions, `anchor build` then `solana-verify build`, publish the `.so`, IDL and executable hash as artifacts.
-- test: `cargo test` / `anchor test` (LiteSVM, Surfpool), `cargo clippy -- -D warnings`, `cargo audit`.
+- test: `cargo test` / `anchor test --provider.cluster localnet` (LiteSVM, Surfpool), `cargo clippy -- -D warnings`, `cargo audit`.
 - deploy-devnet: on the integration branch, with a devnet-only key from CI secrets.
 - mainnet-buffer: write the buffer and move its authority to the Squads vault. CI never holds the mainnet upgrade authority.
 - verify: after the multisig executes, `solana-verify verify-from-repo` against the release commit (solana-verify 0.5.2 aborts on `--remote`), then the vault uploads the verify PDA and queues `remote submit-job` as in the Squads section above.

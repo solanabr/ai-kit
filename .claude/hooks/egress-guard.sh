@@ -5,9 +5,12 @@
 # rewritten git remote or git history.  Tier-aware; disabled at Off.
 #
 # Tier mapping (spec section 4):
-#   Relaxed  gates only the @file / --upload-file / --post-file forms, and
-#            denies outright when a secret is the thing being sent.
-#   Medium   adds an ask on inline request bodies.
+#   Relaxed  denies a secret file as a body or an upload, and asks about one that
+#            carries secret material another way, as far as the command shows it: a
+#            secret-named variable in the body, the environment, a copy of a secret
+#            file.  Any other request is ordinary work.
+#   Medium   adds an ask on every other body: a file, piped input, an expansion, and
+#            inline text for a host it does not know.
 #   High     denies inline request bodies, and asks when an expansion rides in
 #            a request with no body at all (a GET-smuggled payload).
 #
@@ -82,7 +85,10 @@ kit_parse
 case $KIT_CMD in
   *"\$'"* | *rm\ * | *rm$KIT_NL* | *kill* | *pkill* | *killall*)
     if [ -f "$HOOK_DIR/lib-tokenize.awk" ] && [ -f "$HOOK_DIR/egress-guard.awk" ]; then
-      RMK=$(printf '%s\n' "$KIT_CMD" | KIT_RMKILL=1 KIT_CWD="${KIT_CWD:-$PWD}" \
+      # LC_ALL=C: in a UTF-8 locale macOS awk exits on a byte that is not a whole
+      # character (a $'\x..' escape, or one byte of é taken alone), and an exit here
+      # reads as no verdict, which let the rest of the command through.
+      RMK=$(printf '%s\n' "$KIT_CMD" | LC_ALL=C KIT_RMKILL=1 KIT_CWD="${KIT_CWD:-$PWD}" \
         awk -f "$HOOK_DIR/lib-tokenize.awk" -f "$HOOK_DIR/egress-guard.awk" 2>/dev/null) || RMK=
       case $RMK in
         RM\ *) kit_deny "This command ${RMK#RM } — denied at every tier. Remove a specific path, not a home/root/project target or an unquoted variable that could be empty. Ordinary cleanup (./build dirs, a scratch subpath) is unaffected." ;;
@@ -198,14 +204,10 @@ fi
 # end the hook before the awk pass reached a deny later in the same command:
 # `npm publish && curl -d @.env https://…` asked about the publish, and an approval
 # sent the .env too.  ask_later keeps the first ask; finish asks it at the end.
-# A held publish ask (ASK_GATED) is kit_gate_ask, not kit_ask: it goes silent only
-# when headless is positively known, so a harness that gives no signal asks rather
-# than letting the publish run unprompted on a failed terminal probe.
-ASK_LATER= ASK_GATED=
+ASK_LATER=
 ask_later() { [ -n "$ASK_LATER" ] || ASK_LATER=$1; }
 finish() {
   [ -n "$ASK_LATER" ] || exit 0
-  [ -n "$ASK_GATED" ] && kit_gate_ask "$ASK_LATER"
   kit_ask "$ASK_LATER"
 }
 
@@ -260,7 +262,6 @@ if [ -n "$PSEG" ] && lacks "$PSEG" '--dry-run'; then
   # a confirmed run returns here and still reaches the denies below, which is why this
   # is kit_confirm and not kit_gate.
   kit_confirm publish "This command $REASON"
-  ASK_GATED=1
   ask_later "This command $REASON Confirm the package, the version and the registry before approving."
 fi
 
@@ -448,7 +449,7 @@ case $CLASS in
     # different command, so the hook gives it the rule's answer.  Relaxed has no
     # such rule and `gh workflow run` itself is open there, so a deny would be
     # stricter than the subcommand: it asks instead, which kit_ask makes silent in
-    # a headless run — the publish gate's shape, and CI-safe for the same reason.
+    # a headless run at Relaxed, so a pipeline can still start a workflow.
     if [ "$TIERN" -ge 2 ]; then
       kit_deny "This command $WHY. The $TIER firewall tier denies gh api outright, and a wrapper in front of it is not a different command. Drop to Relaxed if this is intended."
     fi
@@ -457,6 +458,10 @@ case $CLASS in
   DENY)
     # Not "at any tier": Off returns before the classifier runs (TIER check above).
     kit_deny "$WHY. Sending credentials or key material off the machine is denied at every tier except Off, which turns this guard off. If the user needs this uploaded, they do it themselves."
+    ;;
+  ASK0)
+    # Secret material leaves with a person's approval or not at all.
+    kit_ask_held "This command $WHY. Confirm the destination and the contents before approving."
     ;;
   ASK1)
     kit_ask "This command $WHY. Confirm the destination and the contents before approving."

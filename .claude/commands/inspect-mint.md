@@ -58,6 +58,8 @@ console.log(JSON.stringify({ mint, program: is2022 ? 'Token-2022' : 'SPL Token',
 node "$HOME/.cache/solana-ai-kit/inspect-mint/inspect-mint.mjs" <MINT> <RPC_URL>
 ```
 
+If `[provider] cluster` in Anchor.toml is mainnet, safe-ai-skill asks before this run, because it can't tell a Node script that only reads from one that sends. Tell the user first that this one signs and sends nothing, so they can approve it. In a background or headless run nobody can, so print the line with `!` in front for the user to run and continue from its output.
+
 Kit's `__kind` names differ from the Rust ones — `ScaledUiAmountConfig`, `PausableConfig`, `ConfidentialTransferFee` ([Reading an unknown mint](../skills/token-extensions/SKILL.md#reading-an-unknown-mint)). Report the extension under the name the user will meet in their own tool.
 
 ## 2. Follow up

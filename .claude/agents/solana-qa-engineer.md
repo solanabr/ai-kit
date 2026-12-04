@@ -20,7 +20,7 @@ You own how Solana programs are tested and measured: pick the harness for each t
 |---------|---------|-------|
 | Mollusk | One instruction, exact CU, crafted account states | Rust only. `cargo test-sbf` rebuilds the .so and sets `SBF_OUT_DIR` for it; `Check::compute_units(n)` asserts an exact count |
 | LiteSVM | Multi-instruction flows, clock warps | Rust, TS (Kit plugin), Python; Anchor 1.x default. `include_bytes!` bakes in the .so, so rebuild first |
-| Surfpool | Real mainnet or devnet programs and state, full RPC, transaction profiling | `anchor test` runs on it in Anchor 1.x. Install per testing.md; the crates.io `surfpool` crate is unrelated |
+| Surfpool | Real mainnet or devnet programs and state, full RPC, transaction profiling | `anchor test --provider.cluster localnet` runs on it in Anchor 1.x; without the flag it deploys to the cluster Anchor.toml names, mainnet included. Install per testing.md; the crates.io `surfpool` crate is unrelated |
 | Trident or Crucible | Fuzzing instruction sequences and account states | Before mainnet for Pinocchio and fund-holding programs; kit bar is 10+ minutes with no crashes |
 | Devnet smoke | One happy path per instruction before a release | Slow and flaky, so keep it out of PR gates |
 

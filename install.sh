@@ -576,12 +576,16 @@ if [ "$AGENTS_ONLY" = false ]; then
     warn "The claude CLI is not on PATH, so safe-ai-skill was not installed"
   else
     step "Installing the safe-ai-skill plugin ($SAS_ID)..."
-    # A first failure means this machine's copy of the kit's marketplace is missing, or is
-    # stale: one registered before the kit listed safe-ai-skill never finds it, since Claude
-    # Code leaves auto-update off for a third-party marketplace and `marketplace add`
-    # leaves a registered one as it is. So refresh stbr, add it where none is registered,
-    # and retry. stdin is /dev/null: under `curl | bash` the script itself is stdin.
-    if (cd "$TARGET_DIR" && claude plugin install "$SAS_ID" --scope project) < /dev/null > "$TEMP_DIR/sas.log" 2>&1 \
+    # Claude Code leaves auto-update off for a third-party marketplace, so this machine's
+    # copy of the kit's may be stale. One that lists an older pin installs that version
+    # without an error, so refresh it before the first install, not only after a failure.
+    # Where none is registered the refresh fails, and so does the install. A failure means
+    # the copy is missing, or predates the kit listing safe-ai-skill and still could not be
+    # refreshed: `marketplace add` leaves a registered one as it is. So refresh stbr again,
+    # add it where none is registered, and retry. stdin is /dev/null: under `curl | bash`
+    # the script itself is stdin.
+    (cd "$TARGET_DIR" && claude plugin marketplace update stbr) < /dev/null > "$TEMP_DIR/sas.log" 2>&1 || true
+    if (cd "$TARGET_DIR" && claude plugin install "$SAS_ID" --scope project) < /dev/null >> "$TEMP_DIR/sas.log" 2>&1 \
       || { (cd "$TARGET_DIR" && { claude plugin marketplace update stbr || claude plugin marketplace add "$REPO_URL"; }) \
              < /dev/null >> "$TEMP_DIR/sas.log" 2>&1 \
            && (cd "$TARGET_DIR" && claude plugin install "$SAS_ID" --scope project) < /dev/null >> "$TEMP_DIR/sas.log" 2>&1; }; then

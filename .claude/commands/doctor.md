@@ -7,7 +7,7 @@ Run the thirteen checks below, then report. Status values: `OK` healthy, `WARN` 
 
 ## Checks
 
-**1. Core toolchain.** `node --version`, `npm --version`. OK when both exist and node is 18+. Missing: `brew install node` / `npm install -g @anthropic-ai/claude-code`. `claude --version` gives the Claude Code version. If it is refused — firewall rule sets before 9 deny every nested `claude`, `--version` included — or fails, report the version as `unknown`; the user sees it in `/status`.
+**1. Core toolchain.** `node --version`, `npm --version`. OK when both exist and node is 18+. Missing: `brew install node` / `npm install -g @anthropic-ai/claude-code`. `claude --version` gives the Claude Code version. If it is refused — firewall rule sets before 9 deny every nested `claude`, `--version` included — or fails, report the version as `unknown`; the user sees it in `/status`. WARN below 2.1.295: safe-ai-skill's hooks still run, but this version ignores their `onFailure`, so a gate whose engine cannot start lets the call through instead of blocking it: `claude update`.
 
 **2. Solana CLI and cluster.** `solana --version`; `solana config get | grep "RPC URL"`; `solana balance --url devnet`.
 - WARN devnet balance 0: `solana airdrop 2 --url devnet`
@@ -23,7 +23,7 @@ Run the thirteen checks below, then report. Status values: `OK` healthy, `WARN` 
 - FAIL `-` prefix (uninitialized): `git submodule update --init --recursive`
 - WARN `+` prefix (checkout differs from the recorded SHA): `git submodule update --recursive`, or `/resync` if intentional
 
-**5. Environment keys.** Expected names come from `.env.example`, which is tracked and holds no values. What is actually set comes from the names-and-presence helper, which prints one `KEY set|empty` line per key and never a value. Do not read `.env` — safe-ai-skill denies it while it is on, High denies it regardless, and a value read into the transcript has already left the machine.
+**5. Environment keys.** Expected names come from `.env.example`, which is tracked and holds no values. What is actually set comes from the names-and-presence helper, which prints one `KEY set|empty` line per key and never a value. Do not read `.env`: a value read into the transcript has already left the machine, and High denies the read, as safe-ai-skill does at High.
 ```bash
 grep -oE '^[A-Z_]+=' .env.example 2>/dev/null | tr -d = | sort -u   # expected names
 bash .claude/bin/env-keys.sh 2>/dev/null || echo "HELPER_UNAVAILABLE"
@@ -58,7 +58,7 @@ grep -q 'memsearch-mcp' .mcp.json 2>/dev/null && echo "RETIRED memsearch-mcp ent
 OK when it parses and lists the default servers (helius, solana-dev, context7) plus any the user added.
 - FAIL parse failure: `curl -fsSL https://raw.githubusercontent.com/solanabr/ai-kit/main/.mcp.json -o .mcp.json`
 - WARN a listed server's API key failed check 5: `/setup-mcp`
-- WARN `surfpool` listed but the CLI is missing: `curl -L https://surfpool.run/install | sh` (or `brew install txtx/taps/surfpool`)
+- WARN `surfpool` listed but the CLI is missing: `curl -sL https://run.surfpool.run/ | bash` (or `brew install txtx/taps/surfpool`)
 - WARN `memsearch-mcp` listed: that npm package is not published, so the server never starts; delete the `memsearch` entry from `.mcp.json`. memsearch ships as a Claude Code plugin instead (`/plugin marketplace add zilliztech/memsearch`, `/plugin install memsearch`, then restart Claude Code)
 
 **8. Dual-install guard.** The plugin (`/plugin install solana-ai-kit@stbr`) and a full install (`install.sh` into `.claude/`) in the same project double-load commands, hooks and MCP servers (`/deploy` beside `/solana-ai-kit:deploy`, the banner printed twice).
@@ -94,8 +94,10 @@ for k in ("denyRead", "allowRead", "denyWrite", "allowWrite"):
     live |= set((sb.get("filesystem") or {}).get(k) or [])
 enf = sec.get("enforced") or {}
 rec = set(enf.get("ruleIds") or [])
-print("declared:", sec.get("tier") or (sec.get("declared") or {}).get("tier") or "none")
-print("enforced:", enf.get("tier") or "none")
+def tier(r):  # the maintainer tier is written as relaxed plus "maintainer": true
+    return "maintainer" if r.get("maintainer") is True and r.get("tier") in (None, "", "relaxed") else r.get("tier")
+print("declared:", tier(sec) or (sec.get("declared") or {}).get("tier") or "none")
+print("enforced:", tier(enf) or "none")
 print("live_rules:", len(live), "recorded:", len(rec), "absent:", len(rec - live))
 print("fence:", fence(cfg), "fence_local:", fence(loc))
 print("sandbox:", (cfg.get("sandbox") or {}).get("enabled"), "sandbox_local:", (loc.get("sandbox") or {}).get("enabled"))
@@ -111,6 +113,7 @@ print("rule_set:", enf.get("ruleSetVersion") or 0, "shipped:", want)
 mcp = [r for r in (perms.get("deny") or []) if r.startswith("mcp__")]
 print("mcp_denies:", len(mcp))
 PY
+bash .claude/bin/firewall.sh show 2>/dev/null | grep 'keypair\.json'
 ```
 These states look alike and are not. Read them in this order; stop at the first that matches.
 - `n/a` `config_dir: .agents`: an `--agents` install, which ships no `security.json`, no firewall and no `settings.json`, because no harness parses permission rules or a hooks array under `.agents/`. There is no tier to check and nothing to fix; enforcement needs a regular install run under Claude Code.
@@ -122,9 +125,11 @@ These states look alike and are not. Read them in this order; stop at the first 
 - WARN declared `high` and `fence_local: False` (or `sandbox_local: False`): `.claude/settings.local.json` outranks the project file for both, so High's read fence is off and its guarantee is not in force. Drop the override: `python3 -c "import json;p='.claude/settings.local.json';d=json.load(open(p));(d.get('permissions') or {}).pop('blockReadsOutsideWorkingDirectories',None);d.pop('blockReadsOutsideWorkingDirectories',None);(d.get('sandbox') or {}).pop('enabled',None);json.dump(d,open(p,'w'),indent=2)"`
 - FAIL `declared` ≠ `enforced`: a tier was declared but the generated rules are still the old tier's. Re-apply: `bash .claude/bin/firewall.sh apply`
 - FAIL `absent` > 0: rules the last apply recorded are missing from `settings.json` — hand-edited, or a partial merge. Same fix: `bash .claude/bin/firewall.sh apply`
-- WARN `rule_set` < `shipped`: the tier was generated by an older rule set, so rules added since then are not in force, and rules dropped since then still are. Below 2, `medium`/`high` are not denying `context-mode`'s code executor; below 3, no tier is denying edits to `.safe-ai-skill/policy.yaml`; below 4, `high` is not denying Cloudflare's `execute`; below 5, no tier is denying the `--receive-pack`/`--upload-pack`/`--exec` git transport overrides or `gh issue delete`, and `medium`/`high` are not denying `gh api`; below 6, no tier is denying `gh repo delete` or `git config alias.*` (a git alias makes the dangerous verb vanish from every later command line), and `medium`/`high` are not denying Playwright's `browser_run_code_unsafe` and `browser_network_request`, nor `high` its `browser_evaluate`; below 7, no tier is denying `git --config-env` (the `git -c` code-execution route reading its value from an environment variable) or `git reflog delete`/`drop`, and `high` is not denying the file tools a repository's `.git/config` and `.git/hooks/`; below 8, `medium` is not denying writes to the project's `.env` and its variants, nor `high` reads of them; below 9, no tier has the permission rule for `git --exec-path=` (git running the helpers it finds in a directory the command names); the egress hook already blocks it from Relaxed up; below 10, every tier still denies `git -C <dir>` outright, every nested `claude` (`claude --version` included), `git branch -D`, `kill -9`/`pkill`/`killall`, container removal and `bash -c` (so memsearch's recall cannot run at any tier), `relaxed` still denies `gh` its host file inside the sandbox, and `medium`/`high` are not denying `docker volume rm` or `docker compose down -v`; below 11, `high` does not ask before a workflow starts or before a command is retried outside the sandbox; below 12, no tier denies `solana transfer`, `spl-token burn`/`close` or the other every-tier on-chain denies when a global option comes first (`solana -um transfer`), nor `solana close-vote-account` or `solana authorize-nonce-account`; below 13, every tier still denies a `git -c` that comes straight after `git` or after `git -C <dir>`, whatever its value, so auditor-skill's `git -c core.fsmonitor=false <subcommand>` is refused, as is `-c core.hooksPath=/dev/null`; below 14, no tier denies `dash -c` or `ksh -c`, nor the keychain tool by path, `/usr/bin/security`; below 15, the file tools' allow rules are the `Read(*)` forms, which Claude Code v2.1.317 and later warns about at every session start and which reach different paths on different versions. `/update` re-applies automatically; to do it now: `bash .claude/bin/firewall.sh apply`
+- WARN `rule_set` < `shipped`: the tier was generated by an older rule set, so rules added since then are not in force, and rules dropped since then still are. Below 2, `medium`/`high` are not denying `context-mode`'s code executor; below 3, no tier is denying edits to `.safe-ai-skill/policy.yaml`; below 4, `high` is not denying Cloudflare's `execute`; below 5, no tier is denying the `--receive-pack`/`--upload-pack`/`--exec` git transport overrides or `gh issue delete`, and `medium`/`high` are not denying `gh api`; below 6, no tier is denying `gh repo delete` or `git config alias.*` (a git alias makes the dangerous verb vanish from every later command line), and `medium`/`high` are not denying Playwright's `browser_run_code_unsafe` and `browser_network_request`, nor `high` its `browser_evaluate`; below 7, no tier is denying `git --config-env` (the `git -c` code-execution route reading its value from an environment variable) or `git reflog delete`/`drop`, and `high` is not denying the file tools a repository's `.git/config` and `.git/hooks/`; below 8, `medium` is not denying writes to the project's `.env` and its variants, nor `high` reads of them; below 9, no tier has the permission rule for `git --exec-path=` (git running the helpers it finds in a directory the command names); the egress hook already blocks it from Relaxed up; below 10, every tier still denies `git -C <dir>` outright, every nested `claude` (`claude --version` included), `git branch -D`, `kill -9`/`pkill`/`killall`, container removal and `bash -c` (so memsearch's recall cannot run at any tier), `relaxed` still denies `gh` its host file inside the sandbox, and `medium`/`high` are not denying `docker volume rm` or `docker compose down -v`; below 11, `high` does not ask before a workflow starts or before a command is retried outside the sandbox; below 12, no tier denies `solana transfer`, `spl-token burn`/`close` or the other every-tier on-chain denies when a global option comes first (`solana -um transfer`), nor `solana close-vote-account` or `solana authorize-nonce-account`; below 13, every tier still denies a `git -c` that comes straight after `git` or after `git -C <dir>`, whatever its value, so auditor-skill's `git -c core.fsmonitor=false <subcommand>` is refused, as is `-c core.hooksPath=/dev/null`; below 14, no tier denies `dash -c` or `ksh -c`, nor the keychain tool by path, `/usr/bin/security`; below 15, the credential rules predate safe-ai-skill's shared list: `medium` and `high` do not deny the cloud CLIs' token stores, no tier denies a wallet extension's IndexedDB store or `cat` of the dotenvx and varlock key stores, and `off` and `relaxed` still refuse `solana transfer`, `spl-token burn` and the rest of the on-chain group on every cluster, devnet and a local validator included; below 16, the file tools' allow rules are the `Read(*)` forms, which Claude Code v2.1.317 and later warns about at every session start and which reach different paths on different versions. `/update` re-applies automatically; to do it now: `bash .claude/bin/firewall.sh apply`
 - WARN declared `medium` or `high` and `mcp_denies: 0`: the MCP executor denies are missing for a tier that should have them. Same fix: `bash .claude/bin/firewall.sh apply`. `medium` carries 7 of them and `high` 9 — the two extra are `mcp__cloudflare__execute` and `mcp__playwright__browser_evaluate`, which `high` denies and `medium` deliberately does not. The count does not depend on which servers are attached: a tool-name deny is a string in `settings.json` either way.
 - OK otherwise: report the tier and the rule count. At `relaxed` on rule set 10 or later, add one line saying what it leaves open that `medium` and `high` close: `gh`'s host file, `~/.config/gh/hosts.yml`, readable inside the sandbox so `gh` can start there — by every process the agent runs, a token in it included, while safe-ai-skill refuses the Read and Grep tools on it (check 11) — and a skill's set-up line may run `bash -c`, which is what lets memsearch's recall run. The wallet and every other credential file stay denied at every tier.
+
+Whatever the row, each line the last command prints is a FAIL of its own: the `Read()` deny or sandbox `denyRead` it names keeps sandboxed commands from reading `target/deploy/*-keypair.json`, and `anchor build`, `keys` and `deploy`, refused that read, write a new keypair over the file, so the program id changes. No tier writes such a rule and `/update` leaves it in place, so removing it is the user's step. Until then nobody should run anchor in this project. Fix, with the file and the rule from the line: `python3 -c "import json;p='<file>';d=json.load(open(p));d['permissions']['deny'].remove('<rule>');json.dump(d,open(p,'w'),indent=2,ensure_ascii=False)"`, or `d['sandbox']['filesystem']['denyRead']` for a sandbox entry.
 
 Whatever the row, a tier change only binds the next session: permission rules are read at session start.
 
@@ -158,9 +163,12 @@ Read these in order; stop at the first that matches.
 **11. safe-ai-skill.** The kit's security plugin: it gates mainnet, authority and value-moving actions, MCP tools included, and pins skills and MCPs at session start. A full install enables it in `.claude/settings.json`, but Claude Code installs a plugin from an external source only when each user runs the install, so "enabled" and "installed" are separate questions. Claude Code's install list is an internal file, read best-effort; never run `claude` here.
 ```bash
 python3 - <<'PY'
-import json, os, pathlib, platform
+import json, os, pathlib, platform, re
 def load(p):
     return json.loads(pathlib.Path(p).read_text())
+def semver(v):
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(v or "").strip())
+    return tuple(int(x) for x in m.groups()) if m else None
 pid = "safe-ai-skill@stbr"
 enabled = None
 for f in (".claude/settings.json", ".claude/settings.local.json"):  # the local file wins
@@ -170,24 +178,34 @@ for f in (".claude/settings.json", ".claude/settings.local.json"):  # the local 
         continue
     if v is not None:
         enabled = v
+try:  # the kit's pin, from the registry this install copied in
+    pin = [e for e in load(".claude/skills/skill-registry.json")["entries"] if e.get("id") == pid.split("@")[0]][0]
+except (OSError, ValueError, KeyError, IndexError):
+    pin = {}
+want = semver(pin.get("version"))
 cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
 here = os.path.realpath(".")
+behind, older = [], []
 try:
     recs = (load(os.path.join(cfg, "plugins", "installed_plugins.json")).get("plugins") or {}).get(pid, [])
     hits = [r for r in recs if r.get("scope") == "user" or os.path.realpath(r.get("projectPath") or "/nonexistent") == here]
-    installed = ", ".join("%s@%s" % (r.get("scope"), (r.get("gitCommitSha") or "?")[:7]) for r in hits) or "no"
+    installed = ", ".join("%s %s@%s" % (r.get("scope"), r.get("version") or "?", (r.get("gitCommitSha") or "?")[:7]) for r in hits) or "no"
+    for r in recs:
+        have = semver(r.get("version"))
+        if want and have and have < want:
+            if r in hits:
+                behind.append("%s %s" % (r.get("scope"), r.get("version")))
+            else:
+                older.append("%s %s %s" % (r.get("version"), r.get("scope"), r.get("projectPath") or "-"))
 except FileNotFoundError:
     installed = "no"
-except (OSError, ValueError):
+except (OSError, ValueError, AttributeError):
     installed = "unknown"
-try:
-    entry = [p for p in load(os.path.join(cfg, "plugins", "marketplaces", "stbr", ".claude-plugin", "marketplace.json"))["plugins"] if p.get("name") == "safe-ai-skill"]
-    pinned = (entry[0].get("source") or {}).get("sha", "?")[:7]
-except (OSError, ValueError, KeyError, IndexError):
-    pinned = "unknown"
 print("enabled:", enabled)
 print("installed:", installed)
-print("pinned:", pinned)
+print("pinned:", "%s@%s" % (pin.get("version") or "?", (pin.get("commit") or "?")[:7]) if pin else "unknown")
+print("behind_pin:", ", ".join(behind) or "none")
+print("older_elsewhere:", "; ".join(older) or "none")
 print("platform:", platform.system())
 print("full_install:", pathlib.Path(".claude/VERSION").is_file())
 PY
@@ -199,8 +217,10 @@ Read these in order; stop at the first that matches.
 - WARN `installed: unknown`: Claude Code's install list is unreadable here (High's read fence covers `~/`). Ask the user to run `claude plugin list` in their own shell.
 - FAIL `installed: no` and `enabled: True`: enabled but not installed, so none of its gates run. In the user's shell, in this directory: `claude plugin marketplace update stbr || claude plugin marketplace add https://github.com/solanabr/ai-kit.git; claude plugin install safe-ai-skill@stbr --scope project`. The refresh comes first because a copy of the marketplace registered before the kit listed safe-ai-skill cannot find it, and `marketplace add` leaves a registered copy as it is; where none is registered, the refresh fails and the add registers it.
 - WARN `installed: no` and `enabled: None` and `full_install: True`: an install from before safe-ai-skill was core. The same install command enables it too.
-- WARN `installed` shows a sha other than `pinned`: the plugin lags the kit's pin. `claude plugin update safe-ai-skill@stbr`.
-- OK otherwise: report its scope and sha.
+- WARN `behind_pin` other than `none`: an install this project runs is older than the kit's pin, listed as scope and version. Claude Code updates neither a plugin nor this marketplace by itself. In the user's shell, in this directory, for each scope listed: `claude plugin marketplace update stbr && claude plugin update safe-ai-skill@stbr --scope <scope>`.
+- OK otherwise: report its scope, version and sha. A version above `pinned` is fine: the marketplace follows the kit's main branch, which can be ahead of this install's kit.
+
+Then, whatever the list above said: WARN `older_elsewhere` other than `none`: other projects on this machine still run an older safe-ai-skill, each listed as version, scope and project directory. Claude Code keeps one install per project and moves none of them by itself. Give the user, for each, the line to run in their own shell, and never run it yourself, since those projects are theirs: `cd <dir> && claude plugin marketplace update stbr && claude plugin update safe-ai-skill@stbr --scope project`. For a `user` install the same, from any directory, with `--scope user`. For a directory that no longer exists, `mkdir -p <dir> && cd <dir> && claude plugin uninstall safe-ai-skill@stbr --scope project` removes its record.
 
 **12. Decision hooks.** `decisions-inject.sh` (SessionStart, SubagentStart) and `decisions-push.sh` (PreToolUse, every tool) hand the session and every subagent the user's decisions in force from the record in check 13; `decisions-report-check.sh` (SubagentStop) sends one of the kit's agents back once when its report leaves out one of its five labelled lines. It holds an agent to them where the project's instruction files carry the subagent line, or — when they don't — where the agent's own brief named the labels, as the agent-workflow commands write it; otherwise it steps aside (a plugin install, or files that predate the line until the user merges the `.upstream` copy `/update` leaves beside them). `contract:` below reports which. None of those three can block a tool call. `decisions-guard.sh` (PreToolUse) is the one that can: it refuses a subagent's write to the record, so only the main session writes it. `/update` copies the scripts and registers any the project lacks, recording the hook set it applied as `hookSetVersion` in `.claude/security.json`.
 ```bash

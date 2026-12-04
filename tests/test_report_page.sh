@@ -210,7 +210,7 @@ cat > "$T/report.json" <<'EOF'
   ],
   "done": ["Merged the fix", {"text": "Docs updated", "links": ["docs/firewall.md"]}],
   "warnings": [{"text": "One check skipped", "links": ["https://github.com/o/r/actions/runs/1"]}],
-  "open": ["Rename the rule", "Bump RULE_SET_VERSION"]
+  "open": ["Rename the rule", {"text": "Bump RULE_SET_VERSION", "number": 7}]
 }
 EOF
 cat > "$T/minirep.json" <<'EOF'
@@ -605,6 +605,15 @@ function report(file) {
   const lists = blocks.map((b) => find(b, (e) => e.tagName === 'OL'));
   say(lists.every((l) => l.length === 1), 'each block is a numbered list of its own, so each counts from 1');
   say(same(lists.map((l) => l[0].children.length), [2, 1, 2]), 'one numbered item per entry', lists.map((l) => l[0].children.length));
+  const numbers = lists.map((l) => l[0].children.map((li) => li.value || 0));
+  say(same(numbers, [[0, 0], [0], [0, 7]]), 'an item with its own number shows it, and the rest are numbered by position', numbers);
+  const odd = page(src, { data: JSON.stringify({ title: 'Odd', summary: 's', open: [{ text: 'a', number: '7' }, { text: 'b', number: 2.5 }, { text: 'c', number: -1 }] }) });
+  say(odd.error === null && find(odd.reg.app, (e) => e.tagName === 'LI').length === 3
+    && find(odd.reg.app, (e) => e.tagName === 'LI').every((li) => li.value === ''),
+    'a number that is not a positive integer leaves the item its position');
+  const high = page(src, { data: JSON.stringify({ title: 'High', summary: 's', done: ['a'], open: [{ text: 'b', number: 99 }, { text: 'c', number: 107 }] }) });
+  say(same(find(high.reg.app, (e) => e.tagName === 'OL').map((l) => l.className), ['', 'wide']) && lists.every((l) => l[0].className === ''),
+    'only a list holding a number past 99 is given the room for it');
   say(same(blocks.map((b) => text(find(b, (e) => e.tagName === 'H2')[0])), ['Done', 'Warnings', 'Open']), 'each block is headed by its name');
 
   const lean = page(src, { data: JSON.stringify({ title: 'Lean', summary: 'Just this.' }) });
@@ -1119,6 +1128,7 @@ printf '{"title": "x", "summary": "s", "done": [{"text": "t", "links": "https://
 printf '{"title": "x", "summary": "  "}\n' > "$T/nosummary.json"
 printf '{"title": "x", "summary": "s", "sections": [{"heading": "h", "items": []}]}\n' > "$T/noitems.json"
 printf '{"title": "x", "summary": "s", "open": [{"status": "PASS"}]}\n' > "$T/notext.json"
+printf '{"title": "x", "summary": "s", "open": [{"text": "t", "number": 0}]}\n' > "$T/badnumber.json"
 printf '{"title": "x", "summary": "s", "done": [{"text": "t", "links": ["docs/a.md\\ndocs/b.md"]}]}\n' > "$T/brlink.json"
 printf '{"title": "x", "summary": "s", "done": [{"text": "t", "links": [{"href": "x\\u2028y"}]}]}\n' > "$T/lslink.json"
 printf '{"title": "x", "decisions": [{"id": "a", "number": 1, "question": "q?", "options": [{"value": "y", "label": "Yes"}]}],\n "decided": [{"status": "PASS"}]}\n' > "$T/baddecided.json"
@@ -1137,6 +1147,8 @@ if [ "$HAVE_PY" = true ] || [ "$HAVE_NODE" = true ]; then
   refused "a section with no items is refused" "items must be a non-empty array"
   run 2026-01-02-090000 "$T/in" report "$T/notext.json"
   refused "an item without text is refused" "text must be a non-empty string"
+  run 2026-01-02-090000 "$T/in" report "$T/badnumber.json"
+  refused "an item's number that is not a positive integer is refused" "number must be a positive integer"
   run 2026-01-02-090000 "$T/in" report "$T/brlink.json"
   refused "a link holding a line break is refused" "holds a line break or another control character"
   run 2026-01-02-090000 "$T/in" report "$T/lslink.json"
@@ -1191,6 +1203,8 @@ if [ "$HAVE_NODE" = true ] && fake_path "$T/bin-node" $TOOLS node; then
   refused "without python3, node validates (a repeated id is refused)" "is used twice"
   run_with_path "$T/bin-node" 2026-01-02-090000 "$T/v" report "$T/badstatus.json"
   refused "node refuses a status outside the four" "status must be one of"
+  run_with_path "$T/bin-node" 2026-01-02-090000 "$T/v" report "$T/badnumber.json"
+  refused "node refuses an item's number that is not a positive integer" "number must be a positive integer"
   run_with_path "$T/bin-node" 2026-01-02-090000 "$T/v" report "$T/brlink.json"
   refused "node refuses a link holding a line break" "holds a line break or another control character"
   # A validator that fails on the data refuses it, instead of leaving the page unchecked.

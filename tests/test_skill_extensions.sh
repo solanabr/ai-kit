@@ -124,6 +124,9 @@ for e in reg["entries"]:
     sha = ((market.get(i) or {}).get("source") or {}).get("sha", "")
     if not re.fullmatch(r"[0-9a-f]{40}", e.get("commit", "")) or e.get("commit") != sha:
         out.append(f"{i}: commit {e.get('commit', '')[:12]} is not the marketplace's pin {sha[:12] or '(none)'}")
+    # /update and /doctor compare the version of every install with this one.
+    if not re.fullmatch(r"\d+\.\d+\.\d+", e.get("version", "")):
+        out.append(f"{i}: version must be the plugin's x.y.z at its commit, not {e.get('version')!r}")
 print("\n".join(out) or ("OK" if seen else "no core-plugin entry"))
 PY
 )"

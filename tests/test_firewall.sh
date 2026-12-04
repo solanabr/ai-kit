@@ -481,7 +481,7 @@ done
 # rule set above is clean, so a probe that only ever said "none" would pass it too —
 # these have to fail.
 plant() { # plant <label> <expected substring> <add-rule|-> <drop-rule|->
-  python3 - "$WORK/gen.relaxed.json" "$WORK/planted.json" "$3" "$4" <<'PY'
+  python3 - "$WORK/gen.medium.json" "$WORK/planted.json" "$3" "$4" <<'PY'
 import json, sys
 src, dst, add, drop = sys.argv[1:5]
 s = json.load(open(src))
@@ -698,12 +698,13 @@ done
 #   * The Edit denies, High only: self-protection, because below High the kit defers to
 #     a user customizing their own installation, and the .git/config and .git/hooks/
 #     fence, because below High it defers to the user on their own repository.
-#   * Four Bash deny GROUPS at Medium and High: Bash(gh api *) (rule set 5), the kill
+#   * Five Bash deny GROUPS at Medium and High: Bash(gh api *) (rule set 5), the kill
 #     group (kill -9/killall/pkill) and the docker destructive group (container, image
 #     and volume removal), both moved off every-tier in rule set 10 because process
-#     control and container cleanup are day-to-day work at Relaxed, and Bash(bash -c *),
+#     control and container cleanup are day-to-day work at Relaxed, Bash(bash -c *),
 #     moved in rule set 10 so a skill's bash -c set-up line (memsearch's recall) runs at
-#     the default tier.
+#     the default tier, and the on-chain group, moved in rule set 15 because a glob cannot
+#     tell devnet from mainnet and onchain-guard.sh can.
 # A Bash deny is the one that most plausibly reaches user or managed scope by
 # hand-copying, where no descent can lift it, so the varying Bash set is pinned by exact
 # rule string and exact tier set rather than waved through by shape. Anything outside that
@@ -711,6 +712,25 @@ done
 # caught the attempt to lower Bash(git -C *) to High, since a -C prefix defeats every
 # subcommand-anchored destructive git glob and the rule set has to stay tier-invariant.
 echo "[never-allowed set]"
+# The on-chain group, spelled out: each rule and, for solana and spl-token, its twin behind
+# a global option.
+ONCHAIN_RULES="$(cat <<'PY'
+ONCHAIN = {'Bash(anchor * --final*)', 'Bash(anchor --final*)'} | {
+    'Bash(%s%s)' % (b, r) for b, rules in (
+        ('solana ', ('program deploy *--final*', 'program deploy --final*', 'program set-upgrade-authority *--final*',
+                     'program set-upgrade-authority --final*', 'program close *--bypass-warning*', 'program close --bypass-warning*',
+                     'program-v4 finalize *', 'transfer *', 'close-vote-account *', 'authorize-nonce-account *',
+                     'withdraw-from-nonce-account *')),
+        ('spl-token ', ('authorize *--disable*', 'authorize --disable*', 'burn *', 'close *'))) for r in rules} | {
+    'Bash(%s-* %s)' % (b, r) for b, rules in (
+        ('solana ', ('program deploy *--final*', 'program deploy --final*', 'program set-upgrade-authority *--final*',
+                     'program set-upgrade-authority --final*', 'program close *--bypass-warning*', 'program close --bypass-warning*',
+                     'program-v4 finalize *', 'program-v4 finalize', 'transfer *', 'transfer', 'close-vote-account *', 'close-vote-account',
+                     'authorize-nonce-account *', 'authorize-nonce-account', 'withdraw-from-nonce-account *',
+                     'withdraw-from-nonce-account')),
+        ('spl-token ', ('authorize *--disable*', 'authorize --disable*', 'burn *', 'burn', 'close *', 'close'))) for r in rules}
+PY
+)"
 BASH_VARY="$(python3 -c "
 import json
 tiers = '$TIERS'.split()
@@ -718,11 +738,12 @@ by = {t: {r for r in ((json.load(open('$WORK/gen.%s.json' % t)).get('permissions
 union = set().union(*by.values())
 common = set.intersection(*by.values())
 varying = union - common
+$ONCHAIN_RULES
 expect = {'Bash(gh api *)', 'Bash(kill -9 *)', 'Bash(killall *)', 'Bash(pkill *)',
           'Bash(docker rm *)', 'Bash(docker rmi *)', 'Bash(docker system prune *)',
           'Bash(docker volume rm *)', 'Bash(docker compose down *-v*)',
           'Bash(docker compose down -v*)', 'Bash(docker compose down *--volumes*)',
-          'Bash(docker compose down --volumes*)', 'Bash(bash -c *)'}
+          'Bash(docker compose down --volumes*)', 'Bash(bash -c *)'} | ONCHAIN
 tierbad = sorted(r for r in varying if [t for t in tiers if r in by[t]] != ['medium', 'high'])
 if varying != expect:
     print('SETDIFF +%s -%s' % (sorted(varying - expect), sorted(expect - varying)))
@@ -731,20 +752,24 @@ elif tierbad:
 else:
     print('ok')" 2>/dev/null)"
 assert_eq "ok" "$BASH_VARY" \
-  "the tier-varying Bash denies are exactly gh api + the kill group + the docker group + bash -c, all at medium and high"
+  "the tier-varying Bash denies are exactly gh api + the kill group + the docker group + bash -c + the on-chain group, all at medium and high"
 
 # And the tier-varying remainder is exactly the sanctioned set -- nothing else may start
 # varying here without this test being updated on purpose.
 VARY_KIND="$(python3 -c "
 import json
-ALLOWED = {'Bash(gh api *)', 'Read(~/.config/gh/' 'hosts.yml)',
+$ONCHAIN_RULES
+ALLOWED = ONCHAIN | {'Bash(gh api *)', 'Read(~/.config/gh/' 'hosts.yml)',
            'Bash(kill -9 *)', 'Bash(killall *)', 'Bash(pkill *)',
            'Bash(docker rm *)', 'Bash(docker rmi *)', 'Bash(docker system prune *)',
            'Bash(docker volume rm *)', 'Bash(docker compose down *-v*)',
            'Bash(docker compose down -v*)', 'Bash(docker compose down *--volumes*)',
            'Bash(docker compose down --volumes*)', 'Bash(bash -c *)'} | {'Read(%s)' % f for f in (
     '**/.env', '**/.env.local', '**/.env.*.local', '**/.env.development',
-    '**/.env.production', '**/.env.staging', '**/.env.test')}
+    '**/.env.production', '**/.env.staging', '**/.env.test')} | {'Read(%s)' % f for f in (
+    '~/.azure', '~/.azure/**', '~/.config/doctl', '~/.config/doctl/**', '~/.config/gcloud',
+    '~/.config/gcloud/**', '~/.config/helm', '~/.config/helm/**',
+    '~/.terraform.d/credentials.tfrc.json', '~/.vault-token')}
 sets = {}
 for t in '$TIERS'.split():
     deny = (json.load(open('$WORK/gen.%s.json' % t)).get('permissions') or {}).get('deny') or []
@@ -758,7 +783,7 @@ bad = sorted(r for r in varying
              if not (r.startswith('mcp__') or r.startswith('Edit(') or r in ALLOWED))
 print(' '.join(bad) or 'none')" 2>/dev/null)"
 assert_eq "none" "$VARY_KIND" \
-  "only MCP tool-name denies, Edit denies, High's dotenv Read denies and the one named Bash rule vary by tier"
+  "only MCP tool-name denies, Edit denies, High's dotenv Read denies, the gh host file's and the cloud CLI token stores' Read denies and the named Bash rules vary by tier"
 
 # The project's dotenv files follow the tier: writes denied at Medium alone, reads at
 # High alone, nothing at Off or Relaxed. .env.example and varlock's .env.schema carry no
@@ -1050,9 +1075,12 @@ assert_eq "no" "$(python3 "$WORK/gap_probe.py" --match "git --config-env *" \
 # every rule in DENY_IRREVERSIBLE_ONCHAIN is anchored on the literal subcommand, so
 # `solana -um transfer` ran at every tier while `solana transfer` was denied. Each solana
 # and spl-token rule now has a `<bin> -* <rest>` twin. Judged against the whole generated
-# deny set, in both directions: a read behind the same options stays open.
+# deny set, in both directions: a read behind the same options stays open. Since rule set
+# 15 the group is Medium's and High's: at Off and Relaxed the cluster decides, and only
+# onchain-guard.sh can read it (tests/test_onchain_guard.sh).
 echo "[on-chain denies behind global options]"
 for t in $TIERS; do
+  case $t in off | relaxed) WANT=no ;; *) WANT=yes ;; esac
   assert_eq "none" "$(python3 -c "
 import json
 deny = set((json.load(open('$WORK/gen.$t.json')).get('permissions') or {}).get('deny') or [])
@@ -1069,9 +1097,13 @@ print(' '.join(r for r in ('Bash(solana close *)', 'Bash(solana authorize *)') i
              "spl-token -um burn ACCT 1" "spl-token --url mainnet-beta close --address ACCT" \
              "solana -um program deploy --final p.so" "solana -um program close PID --bypass-warning" \
              "solana -um program-v4 finalize PID" "spl-token -um authorize MINT mint --disable" \
-             "solana -um config set -k other.json"; do
+             "solana program deploy --final p.so" "spl-token burn ACCT 1" "anchor deploy --final"; do
+    assert_eq "$WANT" "$([ "$(python3 "$WORK/gap_probe.py" --deny-matches "$WORK/gen.$t.json" "$cmd" 2>&1)" != none ] && echo yes || echo no)" \
+      "$t, a permission rule on \`$cmd\`: $WANT"
+  done
+  for cmd in "solana config set -k other.json" "solana -um config set -k other.json" "solana config set --url devnet --keypair other.json"; do
     assert_eq "yes" "$([ "$(python3 "$WORK/gap_probe.py" --deny-matches "$WORK/gen.$t.json" "$cmd" 2>&1)" != none ] && echo yes || echo no)" \
-      "$t denies \`$cmd\`"
+      "$t denies repointing the default signer: \`$cmd\`"
   done
   for cmd in "solana -um balance" "solana --url mainnet-beta account ADDR" "solana -um program show PID" \
              "solana -k kp.json address" "solana -ud stake-account STAKE" "solana -um vote-account VOTE" \
@@ -1383,7 +1415,8 @@ s = json.load(open(sys.argv[1]))
 deny = (s.get('permissions') or {}).get('deny') or []
 dw = ((s.get('sandbox') or {}).get('filesystem') or {}).get('denyWrite') or []
 fence = [r for r in deny if sys.argv[2] in r] + [p for p in dw if p.startswith(sys.argv[2])]
-tier = (json.load(open(sys.argv[3])).get('enforced') or {}).get('tier')
+e = json.load(open(sys.argv[3])).get('enforced') or {}
+tier = 'maintainer' if e.get('maintainer') is True else e.get('tier')
 print(tier, ' '.join(fence) or 'none', 'yes' if 'Bash(git --exec-path=*)' in deny else 'no')" "$MONO/app/.claude/settings.json" "$MCOMMON" "$MONO/app/.claude/security.json" 2>/dev/null)" \
     "monorepo at maintainer: no fence on the parent's .git, and git --exec-path= is denied"
   if [ "$FAIL" -ne "$FAIL_BEFORE" ]; then
@@ -1618,23 +1651,49 @@ flags = [x for x in r if x.startswith('Bash(claude *--')]
 print('yes' if flags and all(x in m for x in flags) else 'no',
       'yes' if 'Bash(claude *--dangerously-skip-permissions*)' in m else 'no')" 2>/dev/null)" \
   "maintainer keeps every nested-claude policy-weakening flag deny Relaxed has"
-assert_eq "maintainer maintainer" "$(python3 -c "
+# safe-ai-skill reads tier, declared.tier and enforced.tier as hints and notes a name it
+# cannot parse at every session start, so maintainer is written as its base tier plus a
+# marker, declared and enforced alike, and never as a tier value.
+assert_eq "relaxed True relaxed True" "$(python3 -c "
 import json
 d = json.load(open('$WORK/proj/.claude/security.json'))
-print(d.get('tier'), (d.get('enforced') or {}).get('tier'))" 2>/dev/null)" \
-  "security.json records maintainer as declared and enforced"
+e = d.get('enforced') or {}
+print(d.get('tier'), d.get('maintainer'), e.get('tier'), e.get('maintainer'))" 2>/dev/null)" \
+  "security.json records maintainer as relaxed plus a maintainer marker, declared and enforced"
+assert_eq "tier maintainer" "$(python3 -c "
+import json
+print(' '.join(list(json.load(open('$WORK/proj/.claude/security.json')))[1:3]))" 2>/dev/null)" \
+  "...with the marker right after tier"
 SHOW_OUT="$( (cd "$WORK/proj" && bash .claude/bin/firewall.sh show) 2>&1 || true)"
 assert_contains "$SHOW_OUT" "WARNING" "firewall.sh show flags a maintainer tier"
+assert_contains "$SHOW_OUT" "declared tier : maintainer" "firewall.sh show reads the marker as the declared tier"
+assert_contains "$SHOW_OUT" "enforced tier : maintainer" "...and as the enforced one"
 fw maintainer
 assert_cmd_success "cmp -s '$WORK/gen.maintainer.json' '$WORK/proj/.claude/settings.json'" \
   "applying maintainer twice is byte-identical"
 fw relaxed
 assert_cmd_success "cmp -s '$WORK/maint-relaxed.json' '$WORK/proj/.claude/settings.json'" \
   "relaxed -> maintainer -> relaxed restores the relaxed bytes exactly"
+assert_cmd_success "cmp -s '$WORK/maint-relaxed-sec.json' '$WORK/proj/.claude/security.json'" \
+  "...and security.json's, the maintainer marker gone"
 fw high
 fw maintainer
 assert_cmd_success "cmp -s '$WORK/gen.maintainer.json' '$WORK/proj/.claude/settings.json'" \
   "high -> maintainer leaves no High-only rule behind"
+# A security.json an older apply wrote names the tier itself; it still applies as maintainer.
+python3 -c "
+import json
+p = '$WORK/proj/.claude/security.json'
+d = json.load(open(p)); d.pop('maintainer', None); d['tier'] = 'maintainer'
+json.dump(d, open(p, 'w'), indent=2)"
+(cd "$WORK/proj" && CLAUDE_PROJECT_DIR="$WORK/proj" bash .claude/bin/firewall.sh apply) > /dev/null 2>&1 || true
+assert_cmd_success "cmp -s '$WORK/gen.maintainer.json' '$WORK/proj/.claude/settings.json'" \
+  "a security.json declaring tier maintainer, as written before the marker, still applies as maintainer"
+assert_eq "relaxed True" "$(python3 -c "
+import json
+d = json.load(open('$WORK/proj/.claude/security.json'))
+print(d.get('tier'), d.get('maintainer'))" 2>/dev/null)" \
+  "...and is rewritten with the marker"
 fw relaxed
 rm -f "$WORK/proj/CLAUDE-solana.md" "$WORK/proj/install.sh"
 # The hooks read an unknown tier as relaxed, which is what lets maintainer reuse them
@@ -1668,6 +1727,167 @@ assert_eq "high" "$(kt "$(python3 -c 'import json,sys; d=json.load(open(sys.argv
   "the shipped file pretty-printed, enforced.tier off: the top-level high"
 assert_eq "relaxed" "$(kt '{"enforced":{"tier":"high"}}')" \
   "no top-level tier: the default relaxed, not the record"
+
+# ── program keypairs: readable to every sandboxed process, at every tier ─────
+# A read deny the sandbox enforces on target/deploy/<name>-keypair.json costs the file:
+# anchor-cli 1.1.2 and 1.2.0, refused the read, wrote a new keypair over it and exited 1,
+# so the program id changed. A Read() deny reaches the sandbox too. So no tier may emit
+# either form over that directory. This matcher is the test's own, and wider than Claude
+# Code's: here `*` crosses a slash, and an entry that covers any parent covers the file.
+echo "[program keypairs: no tier hides them from the sandbox]"
+cat > "$WORK/keypair_probe.py" <<'PY'
+import fnmatch, json, os, sys
+root, home = "/Users/me/dev/proj", "/Users/me"
+target = root + "/target/deploy/vault_program-keypair.json"
+cover = [target]
+while os.path.dirname(cover[-1]) != cover[-1]:
+    cover.append(os.path.dirname(cover[-1]))
+
+def forms(path, rule):
+    if path.startswith("~"):
+        path = home + path[1:]
+    elif path.startswith("//"):
+        path = path[1:]
+    elif path.startswith("/"):
+        path = root + path if rule else path
+    else:
+        path = path[2:] if path.startswith("./") else path
+        yield (root + "/**/" + path).rstrip("/")
+        path = root + "/" + path
+    yield path.rstrip("/").rstrip("*").rstrip("/") or "/"
+    yield path.rstrip("/")
+
+def covers(path, rule):
+    for form in forms(path, rule):
+        for p in {form, form.replace("**/", "")}:
+            if any(fnmatch.fnmatchcase(c, p) for c in cover):
+                return True
+    return False
+
+d = json.load(open(sys.argv[1]))
+fs = (d.get("sandbox") or {}).get("filesystem") or {}
+bad = [r for r in (d.get("permissions") or {}).get("deny") or []
+       if r.startswith("Read(") and covers(r[5:-1], True)]
+for e in fs.get("denyRead") or []:
+    # High denies all of ~/ and re-opens the project: the narrower path wins.
+    if e == "~/" and "." in (fs.get("allowRead") or []):
+        continue
+    if covers(e, False):
+        bad.append("denyRead " + e)
+print(" ".join(bad) or "none")
+PY
+# Planted controls: the probe has to see the forms that did the damage.
+for planted in '{"permissions":{"deny":["Read(**/*-keypair.json)"]}}' \
+               '{"permissions":{"deny":["Read(target/**)"]}}' \
+               '{"sandbox":{"filesystem":{"denyRead":["./target/deploy"]}}}' \
+               '{"sandbox":{"filesystem":{"denyRead":["~/"],"allowRead":["~/other"]}}}'; do
+  printf '%s\n' "$planted" > "$WORK/planted.json"
+  TOTAL=$((TOTAL + 1))
+  if [ "$(python3 "$WORK/keypair_probe.py" "$WORK/planted.json" 2>/dev/null || echo none)" != none ]; then
+    echo "  PASS: control: the probe catches $planted"; PASS=$((PASS + 1))
+  else
+    echo "  FAIL: control: the probe misses $planted"; FAIL=$((FAIL + 1))
+  fi
+done
+for t in $TIERS maintainer; do
+  assert_eq "none" "$(python3 "$WORK/keypair_probe.py" "$WORK/gen.$t.json" 2>&1)" \
+    "$t: no Read() deny or sandbox denyRead covers target/deploy/*-keypair.json"
+done
+
+# A rule the user wrote is theirs, so show and apply name it and leave it in place.
+echo "[program keypairs: a user's own rule is named, not removed]"
+KPH="$WORK/kp-home"; mkdir -p "$KPH/.claude"
+fw relaxed
+cp "$WORK/proj/.claude/settings.json" "$WORK/kp-base.json"
+cat > "$WORK/kp_add.py" <<'PY'
+import json, os, sys
+where, kind, entry, proj, home = sys.argv[1:6]
+path = {"project": proj + "/.claude/settings.json",
+        "local": proj + "/.claude/settings.local.json",
+        "user": home + "/.claude/settings.json"}[where]
+d = json.load(open(path)) if os.path.exists(path) else {}
+if kind == "permissions":
+    d.setdefault("permissions", {}).setdefault("deny", []).append(entry)
+else:
+    d.setdefault("sandbox", {}).setdefault("filesystem", {}).setdefault("denyRead", []).append(entry)
+json.dump(d, open(path, "w"), indent=2)
+PY
+# kp_fw <firewall.sh args...>: run it with the fixture's home, so the machine's own
+# ~/.claude/settings.json never decides a result here.
+kp_fw() {
+  (cd "$WORK/proj" && env -u CLAUDE_CONFIG_DIR HOME="$KPH" bash .claude/bin/firewall.sh "$@" 2>&1) || true
+}
+# kp <where> <permissions|sandbox> <entry> [tier] -> show's keypair warning, or "none".
+# <where> is the file that holds the entry: project, local or user.
+kp() {
+  cp "$WORK/kp-base.json" "$WORK/proj/.claude/settings.json"
+  rm -f "$WORK/proj/.claude/settings.local.json" "$KPH/.claude/settings.json"
+  kp_fw apply "${4:-relaxed}" > /dev/null
+  python3 "$WORK/kp_add.py" "$1" "$2" "$3" "$WORK/proj" "$KPH"
+  kp_fw show | grep 'keypair\.json' || echo none
+}
+PROJ_REAL="$(cd "$WORK/proj" && pwd)"
+while IFS='|' read -r where kind entry; do
+  [ -n "$where" ] || continue
+  assert_contains "$(kp "$where" "$kind" "$entry")" "$entry in " "show names $entry in the $where settings"
+done <<EOF
+project|permissions|Read(**/*-keypair.json)
+project|permissions|Read(*-keypair.json)
+project|permissions|Read(./target/deploy/*)
+project|permissions|Read(/target/**)
+project|permissions|Read(target/)
+project|permissions|Read(//**/target/deploy/**)
+project|permissions|Read(/$PROJ_REAL/target/deploy/*.json)
+project|sandbox|./target/deploy
+project|sandbox|**/*-keypair.json
+project|sandbox|$PROJ_REAL/target
+local|permissions|Read(**/*-keypair.json)
+user|permissions|Read(**/*-keypair.json)
+user|sandbox|$PROJ_REAL/**/*-keypair.json
+EOF
+while IFS='|' read -r where kind entry; do
+  [ -n "$where" ] || continue
+  assert_eq "none" "$(kp "$where" "$kind" "$entry")" "show says nothing about $entry in the $where settings"
+done <<EOF
+project|permissions|Read(~/.config/solana/*.json)
+project|permissions|Read(./secrets/*-keypair.json)
+project|permissions|Read(/keys/**)
+project|permissions|Read(!**/*-keypair.json)
+project|permissions|Edit(**/*-keypair.json)
+project|permissions|Bash(cat *-keypair.json)
+project|sandbox|./target/deployments
+project|sandbox|~/keys
+user|permissions|Read(/target/**)
+user|sandbox|./target/deploy
+EOF
+assert_contains "$(kp project permissions 'Read(**/*-keypair.json)')" " in .claude/settings.json" "the warning names the file"
+assert_contains "$(kp local permissions 'Read(**/*-keypair.json)')" " in .claude/settings.local.json" "...the local one too"
+assert_contains "$(kp user permissions 'Read(**/*-keypair.json)')" " in ~/.claude/settings.json" "...and the user's"
+assert_eq "none" "$(kp project permissions 'Read(**/*-keypair.json)' off)" \
+  "with the sandbox off the rule reaches no process, so show says nothing"
+assert_contains "$(kp project permissions 'Read(**/*-keypair.json)' high)" "Read(**/*-keypair.json) in " \
+  "High, whose own ~/ fence re-opens the project: the user's rule is still named"
+assert_eq "none" "$(kp project sandbox '~/.config/solana' high)" "...and the fence itself is not"
+# A denyRead over a parent directory with a narrower allowRead under it hides nothing.
+assert_contains "$(kp user sandbox "$(dirname "$PROJ_REAL")")" "$(dirname "$PROJ_REAL") in " \
+  "a parent directory denied with nothing re-opening the project is named"
+python3 -c "
+import json
+p = '$KPH/.claude/settings.json'
+d = json.load(open(p)); d['sandbox']['filesystem']['allowRead'] = ['$PROJ_REAL']
+json.dump(d, open(p, 'w'))"
+assert_eq "none" "$(kp_fw show | grep 'keypair\.json' || echo none)" \
+  "...and with the project re-opened by a narrower allowRead it is not"
+# apply says it as well, and keeps the rule: only the user may drop it.
+kp project permissions 'Read(**/*-keypair.json)' > /dev/null
+assert_contains "$(kp_fw apply medium)" "WARNING: Read(**/*-keypair.json) in .claude/settings.json" "apply warns about it"
+assert_file_contains "$WORK/proj/.claude/settings.json" 'Read(**/*-keypair.json)' "...and leaves it in settings.json"
+# A settings.json this cannot parse is the user's to fix; show must not die on it.
+printf '{not json' > "$KPH/.claude/settings.json"
+assert_contains "$(kp_fw show)" "declared tier : medium" "an unreadable user settings.json does not stop show"
+rm -f "$WORK/proj/.claude/settings.local.json" "$KPH/.claude/settings.json"
+cp "$WORK/kp-base.json" "$WORK/proj/.claude/settings.json"
+fw relaxed
 
 # ── rule set 10: Relaxed stops getting in the way, with no routed-around loss ──
 # dm <tier> <cmd> -> "yes" if some Bash deny stops it, else "no".
@@ -1788,6 +2008,27 @@ need = ['Read(~/.npmrc)', 'Read(~/.git-credentials)', 'Read(~/.netrc)',
         'Read(~/.config/solana/id.json)', 'Read(~/.aws)']
 print('yes' if all(r in deny for r in need) else 'no')" 2>/dev/null)" \
     "$t keeps the wallet and the other host/registry credentials denied"
+done
+
+# Rule set 15: the credential rules follow safe-ai-skill's shared credentials.list, which
+# tests/test_safe_ai_skill_lists.sh checks entry by entry. The cloud CLIs' token stores are
+# denied at Medium and High only, so each CLI reads its own login inside the sandbox at
+# Relaxed; a wallet extension's IndexedDB store, and cat of the dotenvx and varlock key
+# stores, at every tier, with no Read() deny on those key stores, which would reach the
+# sandbox and stop their tools.
+echo "[rule set 15: credential rules from safe-ai-skill's shared list]"
+for t in $TIERS; do
+  R15="$(python3 -c "
+import json
+d = json.load(open('$WORK/gen.$t.json'))
+deny = set((d.get('permissions') or {}).get('deny') or [])
+dr = set(((d.get('sandbox') or {}).get('filesystem') or {}).get('denyRead') or [])
+print('cloud' if 'Read(~/.config/gcloud/**)' in deny and '~/.config/gcloud' in dr else 'nocloud' if not any('gcloud' in r for r in deny) else 'partial',
+      'idb' if 'Read(~/**/IndexedDB/chrome-extension_*/**)' in deny else 'noidb',
+      'cat' if 'Bash(cat *.env.keys)' in deny and 'Bash(cat ~/.varlock/*)' in deny else 'nocat',
+      'read' if any(r.startswith('Read(') and ('.env.keys' in r or 'varlock' in r) for r in deny) else 'noread')" 2>/dev/null)"
+  case "$t" in medium | high) want="cloud idb cat noread" ;; *) want="nocloud idb cat noread" ;; esac
+  assert_eq "$want" "$R15" "$t: cloud CLI token stores denied at Medium and High only; the IndexedDB wallet store and cat of the dotenvx and varlock key stores at every tier"
 done
 
 # ── the rule-set history names each number once, and ends at RULE_SET_VERSION ─

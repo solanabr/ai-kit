@@ -26,10 +26,10 @@ Do `$ARGUMENTS`, building on nothing that has not survived an adversary. An empt
 Inside the usual Done / Warnings / Open:
 - **Done:** one line per item (claim, verdict, proof), then the decided calls: one-way ones and ones that went against a recommendation or an adversary first, then a count of the rest.
 - **Warnings:** UNVERIFIED items that something still rests on.
-- **Open:** every call that is the user's or cloudy, as a numbered brief in the user's language, ordered by what it blocks and restated in full until answered:
+- **Open:** every call that is the user's or cloudy, as a brief in the user's language, numbered as [/decide's Brief](decide.md#brief) says and restated in full until answered:
 
   ```text
-  3. <id> — <the question in plain words>
+  **3.** <id> — <the question in plain words>
      Recommend: <answer>, because <why>. Against: <the best case against>.
      Premises: <premise> [verified: <how>]; <premise> [assumed]. Reversible | One-way. Blocks: <what waits on it>.
   ```

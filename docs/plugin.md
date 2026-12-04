@@ -1,12 +1,19 @@
 # Install as a Claude Code plugin (not recommended)
 
-This page is about installing **the kit itself** as a plugin. For other people's plugins — which ones earn their keep in a Solana project, and what each costs per session — see [configuration.md → Claude Code plugins worth installing](configuration.md#claude-code-plugins-worth-installing).
+This page is about installing **the kit itself** as a plugin. For other people's plugins, and what each costs per session, see [configuration.md](configuration.md#claude-code-plugins-worth-installing).
 
-We recommend against installing the kit, or anything else, from a plugin marketplace. A plugin runs with your user permissions: its hooks run shell commands and its stdio MCP servers run as local processes, both outside Claude Code's sandbox, and it can add executables to the PATH of Claude's shell and instructions to Claude's context. A marketplace fetches all of it from a remote repository, and with auto-update on, a plugin changes on disk after you reviewed it. Every marketplace you add is one more publisher, and one more account that can be compromised, able to ship code to your machine. The [installer](../README.md#installer-recommended) ships hooks too, but as plain files in your project that you can read and that change only when you run `/update`.
+## Why not
 
-The full install uses this mechanism for one plugin, [safe-ai-skill](../README.md#security-firewall-safe-ai-skill): its `.claude/settings.json` registers this repository's `stbr` marketplace (default branch, not pinned) for the project and enables `safe-ai-skill@stbr`. Claude Code registers the marketplace only after you trust the folder, and fetches the plugin only when someone runs `claude plugin install safe-ai-skill@stbr --scope project`, at the commit the marketplace pins. `install.sh` runs that install itself, refreshing a stale copy of the marketplace or registering it when needed, so only a later clone of the project needs it run by hand.
+- **No firewall tier.** Claude Code drops a plugin's `permissions` and `sandbox` keys, so you get the kit's hooks but no permission rules, no sandbox, no file fence and no egress denylist. [What a plugin install still enforces](other-agents.md#claude-code-plugin-install-what-is-enforced).
+- **No skill packs.** A plugin cannot fetch submodules, so none of the `ext/` packs arrive, the core ones included.
+- **No project `CLAUDE.md`, decision record or report pages.** Details [below](#what-it-cannot-carry).
+- **A wider supply chain.** A plugin runs with your user permissions: its hooks run shell commands and its stdio MCP servers run as local processes, outside Claude Code's sandbox, and it can add executables to the PATH of Claude's shell and instructions to Claude's context. A marketplace fetches all of it from a remote repository, and with auto-update on, a plugin changes on disk after you reviewed it. Every marketplace you add is one more publisher, and one more account that can be compromised. The [installer](install.md#installer) ships hooks too, but as plain files in your project that change only when you run `/update`.
 
-If you use the plugin anyway, keep the exposure small:
+The full install uses the plugin mechanism for exactly one plugin, [safe-ai-skill](firewall.md#safe-ai-skill-install-policy-and-opting-out). Its `.claude/settings.json` registers this repository's `stbr` marketplace (default branch, not pinned) and enables `safe-ai-skill@stbr`. Claude Code registers the marketplace only after you trust the folder, and fetches the plugin, at the commit the marketplace pins, only when someone runs `claude plugin install safe-ai-skill@stbr --scope project`, which `install.sh` does for you.
+
+## If you use it anyway
+
+Keep the exposure small:
 
 1. Add the marketplace pinned to a release tag instead of the default branch. Replace `v2.4.0` with the newest tag on the [tags page](https://github.com/solanabr/ai-kit/tags):
 
@@ -14,8 +21,8 @@ If you use the plugin anyway, keep the exposure small:
    /plugin marketplace add solanabr/ai-kit#v2.4.0
    ```
 
-2. Read what it runs, at that tag: the hooks in [`plugin/hooks/hooks.json`](../plugin/hooks/hooks.json) and the MCP servers in [`.mcp.json`](../.mcp.json).
-3. Install it for one project and only for you (local scope, recorded in that project's `.claude/settings.local.json`). Run it from the project's root (replace `your-project` with its path):
+2. Read what it runs at that tag: the hooks in [`plugin/hooks/hooks.json`](../plugin/hooks/hooks.json) and the MCP servers in [`.mcp.json`](../.mcp.json).
+3. Install it for one project and only for you (local scope, recorded in that project's `.claude/settings.local.json`). From the project's root:
 
    ```bash
    cd your-project
@@ -25,13 +32,13 @@ If you use the plugin anyway, keep the exposure small:
    claude plugin install solana-ai-kit@stbr --scope local
    ```
 
-4. List the hooks, MCP servers, agents and commands that were installed:
+4. List the hooks, MCP servers, agents and commands it installed:
 
    ```bash
    claude plugin details solana-ai-kit
    ```
 
-5. Keep auto-update off. It is off by default for third-party marketplaces such as `stbr`, and `/plugin` → **Marketplaces** → `stbr` shows the toggle. Update on purpose, after reading what changed upstream:
+5. Keep auto-update off. It is off by default for third-party marketplaces such as `stbr`; `/plugin` → **Marketplaces** → `stbr` shows the toggle. Update on purpose, after reading what changed upstream:
 
    ```bash
    claude plugin marketplace update stbr
@@ -41,20 +48,26 @@ If you use the plugin anyway, keep the exposure small:
    claude plugin update solana-ai-kit@stbr --scope local
    ```
 
-The plugin ships the **core kit**: the 15 agents, 54 commands (`/firewall` included, though a plugin install has no tier for it to set, and the agent-workflow commands, which run without their decision record — see below), the local token-extensions skill and the flat reference files in `.claude/skills/` that the agents and commands link to (`deployment.md`, `backend-async.md`), the 4 default MCP servers, and the hooks: the session banner, the four firewall guards (secrets, approval for on-chain writes, egress, fetch-and-run; see [Permissions and Safety Gates](firewall.md#permissions-and-safety-gates)), and the four decision hooks, which are the two that hand agents your decisions in force, the report check and the record's write guard ([which installs get what](decisions.md#which-installs-get-what)). Installing it also installs safe-ai-skill, which it declares as a dependency. Commands and skills are namespaced — `/deploy` becomes `/solana-ai-kit:deploy`.
-
-What the plugin **cannot** carry (Claude Code plugins are plain git clones — they can't init submodules or ship a permissions/sandbox policy), so these stay exclusive to the **full install** (`install.sh`):
-
-- the project `CLAUDE.md` with the program-code house rules, and the line that has Claude run a `/name(...)` call written into a plain message; here, start the message with a command instead ([how the agent workflow chains](agents-and-commands.md#how-the-agent-workflow-chains))
-- that file's subagent line, which asks the kit's agents to end each report with five labelled lines. Without it, the plugin's [report check](decisions.md#the-report-check) still holds an agent whose own brief named the labels — as the agent-workflow commands (`/implement`, `/parallel`, `/research`, `/decide`) write them — but holds no other agent. To hold every kit agent, copy the line naming the five labels from [`CLAUDE-solana.md`](../CLAUDE-solana.md) into your `CLAUDE.md`
-- the curated permissions allowlist + sandbox policy — and therefore the [firewall tier](../README.md#firewall-tiers): a plugin's `settings` object honors only `agent` and `subagentStatusLine`, so its `permissions` and `sandbox` keys are dropped at load. A plugin install has hooks and no tier
-- the `ext/` skill packs: the core packs by default, extensions on demand (protocol, security, infra, ecosystem depth)
-- the `skill-packs` skill, left out on purpose: its install routes are `bash .claude/bin/skills.sh add <id>` and `/add-skill`, its key check is `bash .claude/bin/env-keys.sh`, and the packs it offers are the `ext/` submodules — none of which a plugin install has. Pack discovery here is the hub's `skill-registry.json` route plus Option A below
-
-The agents, commands and bundled skills are the files the full install uses, so they still link into those packs, and some name `bash .claude/bin/skills.sh add <id>`. Neither exists in a plugin install. The plugin's skill hub (the `solana-ai-kit` skill) gives the agent the next step: the solana-dev MCP, the same file from the [no-install route](install.md#no-install-read-the-kit-from-aikitsuperteamcodes), or the pack's upstream repository.
-
-The agent-workflow commands ([how they chain](agents-and-commands.md#how-the-agent-workflow-chains)) record decisions through `bash .claude/bin/decisions.sh` ([the decision record](decisions.md)), and `/decide` and `/report` render their pages with `.claude/bin/report-page.sh`. With no `.claude/bin/` here, each one says so and works from the conversation, so nothing they decide is recorded for later sessions or for other worktrees. They also write plans, review sheets and handoffs to `.claude/context/` and worktrees to `.claude/worktrees/`, which the full install gitignores and a plugin install cannot. Add both to your `.gitignore` before you run them: a handoff can carry private decisions, and `git add -A` stages a worktree as an embedded gitlink.
-
-For skill-pack depth, use the full install or the [no-install route](install.md#no-install-read-the-kit-from-aikitsuperteamcodes) rather than adding each pack's own marketplace (`sendaifun/skills`, `cloudflare/skills`, …): every marketplace is one more publisher to trust.
-
 Don't enable the plugin and the full install in the same project: both load the same commands, hooks and MCP servers, and `/doctor` warns about it.
+
+## What it ships
+
+The plugin ships the **core kit**: the 15 agents, 54 commands, the local token-extensions skill and the flat reference files the agents and commands link to (such as `deployment.md` and `backend-async.md`), the 4 default MCP servers, and the hooks: the session banner, the two firewall guards (approval for mainnet writes, and egress; see [the gates](firewall.md#permissions-and-safety-gates)) and the four decision hooks ([which installs get what](decisions.md#which-installs-get-what)). What the plugin cannot carry is listed next.
+
+- Installing it also installs safe-ai-skill, which it declares as a dependency.
+- Commands and skills are namespaced: `/deploy` becomes `/solana-ai-kit:deploy`.
+- `/firewall` is included, but a plugin install has no tier for it to set.
+
+## What it cannot carry
+
+Plugins are plain git clones: they can't fetch submodules or ship a permissions or sandbox policy. So these come only with the full install:
+
+- **The project `CLAUDE.md`**, with the house rules and the line that has Claude run a `/name(...)` call written into a plain message. In a plugin install, start such a message with a command instead ([how calls work](agents-and-commands.md#stacking-and-calls-inside-a-message)).
+- **That file's subagent line**, which asks the kit's agents to end each report with five labelled lines. Without it, the plugin's [report check](decisions.md#the-report-check) still holds an agent whose brief named the labels, as the agent-workflow commands write them, and no other agent. To hold every kit agent, copy the line naming the five labels from [`CLAUDE-solana.md`](../CLAUDE-solana.md) into your own `CLAUDE.md`.
+- **The permissions allowlist and sandbox policy**, and with them the [firewall tier](firewall.md): a plugin's `settings` object honors only `agent` and `subagentStatusLine`.
+- **The skill packs**, core and extensions, and the `skill-packs` skill, which is left out on purpose: its install commands (`skills.sh add`, `/add-skill`), its key check (`env-keys.sh`) and the packs it offers all need the full install. The agents and commands still link into packs and sometimes name `bash .claude/bin/skills.sh add <id>`; the plugin's own hub (the `solana-ai-kit` skill) then sends the agent to the solana-dev MCP, the same file on the [no-install route](install.md#no-install-read-the-kit-from-aikitsuperteamcodes), or the pack's upstream repository.
+- **`.claude/bin/`**, so no decision record (`decisions.sh`) and no report pages (`report-page.sh`). The agent-workflow commands say so and work from the conversation, so nothing they decide is recorded for later sessions or other worktrees.
+
+Before running the agent-workflow commands in a plugin install, add `.claude/context/` and `.claude/worktrees/` to your `.gitignore`. They write plans, review sheets and handoffs to the first and worktrees to the second; a handoff can carry private decisions, and `git add -A` stages a worktree as an embedded gitlink.
+
+For pack depth, use the full install or the [no-install route](install.md#no-install-read-the-kit-from-aikitsuperteamcodes) rather than adding each pack's own marketplace (`sendaifun/skills`, `cloudflare/skills`, …): every marketplace is one more publisher to trust.

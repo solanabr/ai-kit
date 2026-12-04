@@ -1,14 +1,20 @@
-# Quick Start: Use This Config in 2 Minutes
+# Quick start
 
-## TL;DR
+Install the kit, finish the setup, and start working. Each code block holds one command: `bash` blocks run in your terminal, `text` blocks are typed into Claude Code.
 
-Each code block holds one command. The installer installs into the current directory, so go to your project's root first (replace `your-project` with its path):
+## 1. Install
+
+The installer installs into the current directory, so go to your project's root first:
 
 ```bash
 cd your-project
 ```
 
-Download the installer, read it, then run it:
+```bash
+curl -fsSL https://aikit.superteam.codes | bash
+```
+
+To read the installer before it runs, download it, read it, then run the copy you read:
 
 ```bash
 curl -fsSL https://aikit.superteam.codes/install.sh -o /tmp/solana-ai-kit-install.sh
@@ -22,259 +28,242 @@ less /tmp/solana-ai-kit-install.sh
 bash /tmp/solana-ai-kit-install.sh
 ```
 
-Or run the same installer in one line, without the review step:
+Codex, opencode or another tool that reads `AGENTS.md`? Add `--agents`: `curl -fsSL https://aikit.superteam.codes | bash -s -- --agents`. Other routes (from a clone, no install, plugin): [docs/install.md](docs/install.md).
 
-```bash
-curl -fsSL https://aikit.superteam.codes | bash
-```
+## 2. Finish the setup
 
-Then start Claude Code:
+Start Claude Code in the project:
 
 ```bash
 claude
 ```
 
-Two things finish the install from inside Claude Code, and both are standard rather than extras — memory that outlives a session, and code intelligence through a compiler instead of grep:
+Set the Helius API key and pick any opt-in MCP servers:
 
+```text
+/setup-mcp
 ```
+
+Add memory across sessions (restart Claude Code once afterwards):
+
+```text
 /plugin marketplace add zilliztech/memsearch
+```
+
+```text
 /plugin install memsearch
+```
+
+Add code intelligence for the languages you write. Install the language server first (`rustup component add rust-analyzer`, `npm i -g typescript typescript-language-server`, a C# server such as `csharp-ls`):
+
+```text
 /plugin install rust-analyzer-lsp@claude-plugins-official
+```
+
+```text
 /plugin install typescript-lsp@claude-plugins-official
+```
+
+```text
 /plugin install csharp-lsp@claude-plugins-official
 ```
 
-Take the LSP lines for the languages you actually write — Rust for programs, TypeScript for the client, C# for the Unity/PSG1 track — and install each language server first (`rustup component add rust-analyzer`, `npm i -g typescript typescript-language-server`, a C# server such as `csharp-ls`), since Claude Code offers the plugin once the binary is on your `PATH`. memsearch needs a restart. [docs/configuration.md → plugins worth installing](docs/configuration.md#claude-code-plugins-worth-installing) has what each one costs you per session.
+Check everything; it prints one fix-it command per problem:
 
-That's it. Claude now has Solana superpowers.
+```text
+/doctor
+```
 
-> The installer gitignores the kit (`.claude/`, `.mcp.json`, `.gitmodules`, `.safe-ai-skill/`) by default to keep your repo clean, but not `CLAUDE.md`: Grok Build skips an instruction file that `.gitignore` lists. To version the rest instead (team setup), run `/commit-claude-config`.
+Good to know:
 
-> A full install starts on the **Relaxed** firewall tier, meant for local development: it blocks SSH and GPG keys, keychains, browser profiles, shell startup files and history, and it deliberately leaves your Solana config dir and the project's `.env` readable so the toolchain works. `/firewall` switches tier; [README → Firewall tiers](README.md#firewall-tiers) has the full matrix and [docs/firewall.md](docs/firewall.md) the limits.
+- An existing `CLAUDE.md` was saved as `CLAUDE.md.bak` and replaced; merge your own rules back in.
+- The kit is gitignored by default, except `CLAUDE.md`. `/commit-claude-config` commits it for a team.
+- You start on the **Relaxed** firewall tier, meant for local development: keys, credential stores and shell history are unreadable, mainnet writes ask first, and your Solana config and `.env` stay readable so the toolchain works. `/firewall` switches tier ([what each does](docs/firewall.md#the-tiers-in-detail)).
+- The [safe-ai-skill](README.md#security-firewall-safe-ai-skill) security plugin is installed for you. If the installer couldn't, it printed the command: `claude plugin install safe-ai-skill@stbr --scope project`.
 
-> The kit's security firewall, [safe-ai-skill](https://github.com/solanabr/safe-ai-skill), is a Claude Code plugin that `.claude/settings.json` enables and the installer installs with the `claude` CLI (`--no-safe-ai-skill` skips it). If the installer could not, it prints the command to run once: `claude plugin install safe-ai-skill@stbr --scope project`. The README's "Security firewall: safe-ai-skill" section covers what it gates and how to opt out.
+## 3. Use it
 
----
+Ask in plain words; Claude picks the agent and the skills. Or run a command.
 
-## Other ways to use the kit
+### Start a program
 
-- **Codex, opencode and other agents that read `AGENTS.md`:** install into `.agents/` instead, from your project's root:
+```text
+You: Create an escrow program with a time lock
+Claude: [solana-architect designs it, anchor-engineer implements it, with tests]
+```
 
-  ```bash
-  cd your-project
-  ```
+### Build, test and profile
 
-  ```bash
-  curl -fsSL https://aikit.superteam.codes | bash -s -- --agents
-  ```
+```text
+You: /build-program
+Claude: [Runs anchor build and reports any errors]
 
-- **Pin a release or review every file first:** clone the kit and run the installer from the clone, as in [docs/install.md → From a clone](docs/install.md#from-a-clone).
-- **No install:** point any agent that can fetch URLs at https://aikit.superteam.codes/CLAUDE-solana.md and the skill hub at https://aikit.superteam.codes/.claude/skills/SKILL.md. [docs/install.md → No install](docs/install.md#no-install-read-the-kit-from-aikitsuperteamcodes) has a copy-paste prompt and the trade-offs.
-- **Claude Code plugin marketplace: not recommended.** A plugin runs hooks and MCP servers with your user permissions and can update from a remote repository, so every marketplace you add widens your supply-chain attack surface. If you use it anyway, [docs/plugin.md](docs/plugin.md) shows how to pin a release, install at local scope and keep auto-update off.
+You: /test-rust
+Claude: [Runs the Rust test suites and shows results]
 
----
+You: /profile-cu
+Claude: [Reports compute units per instruction and suggests optimizations]
+```
 
-## Optional: Configure MCP Servers
+### Audit before you ship
 
-On by default (Claude Code asks once before it starts them):
-- **Helius** — On-chain data, DAS API, webhooks (needs API key from helius.dev)
-- **solana-dev** — Solana Foundation official docs and API references (no key needed)
-- **Context7** — Library documentation lookup (no key needed)
-- **context-mode** — Keeps large tool output out of the context window (no key needed; Node 22.5+)
+```text
+You: /audit-solana
+Claude: [Audits the program with the auditor-skill checklists and writes a findings report]
 
-Opt-in, because each needs a browser, a CLI, a key or a workflow choice. Run `/setup-mcp` to set the Helius key and add any of these:
-- **Playwright** — Browser automation for dApp testing
-- **Surfpool** — Agent-driven local validator / mainnet-fork control (requires the `surfpool` CLI)
-- **Chainstack** — Multi-chain RPC platform control (needs a key for most tools; 5 read-only ones answer without)
-- **Nansen** — Wallet and token intelligence (paid key required, free tier within credits; ~50 tool schemas per session)
-- **Supabase** — The Postgres backend behind an indexer or dApp. The read-only, project-scoped form is offered first as the recommended default (`?read_only=true&project_ref=<ref>`): `read_only=true` hides the 12 write tools and forces `execute_sql` into a read-only session, `project_ref` drops the whole `account` group and with it cross-project reach. Drop the parameters when you actually want write access — applying a migration, seeding a table — knowing `execute_sql` is then an unrestricted SQL channel into the app's database. A third form, `?features=docs`, narrows it to documentation lookup alone. Which one fits is your call
-- **Cloudflare** — Operate the Workers, KV, R2, D1, DNS and Queues behind a dApp. Three tools for the whole Cloudflare API, and one of them, `execute`, reaches every one of its 2,594 endpoints — so scope the API token to the specific zone or account resources you want reachable
-- **Phantom** — A wallet and trading surface, and the one server here that acts on funds rather than reporting on them. Of its 29 tools, `solana_sign`/`solana_send` and `evm_sign`/`evm_send` land signed transactions, and ten more — `buy`, `pay`, `transfer`, `wallet_rebalance`, `withdraw_from_hyperliquid_spot` and nine `perps_*` — move real funds. `phantom_login` keeps the session on disk, so no key goes in a config file and nothing re-prompts between the attached server and a trade. No firewall tier denies its tools by name, and the kit's hooks do not reach an MCP server (their matcher is `Bash|mcp__context-mode__.*`), so at every tier the boundary is whatever the logged-in wallet holds. Attach it when you want the agent transacting, and fund the wallet accordingly
+You: /diff-review
+Claude: [Reviews the branch diff for Solana security issues, CU waste and AI slop]
+```
 
-The kit pins no effort level and no agent teams; [docs/configuration.md](docs/configuration.md#settings-the-kit-leaves-to-you) shows how to turn them on. The LSP plugins are not in that category — `rust-analyzer-lsp`, `typescript-lsp` and `csharp-lsp` are part of a standard install, above.
+### Deploy
 
----
+```text
+You: /deploy devnet
+Claude: [Deploys to devnet and records the program ID]
+```
 
-## What You Get
+Mainnet only when you ask for it, after a preconditions check: `/deploy mainnet`.
+
+### Integrate a protocol
+
+```text
+You: Integrate Jupiter swaps into the vault
+Claude: [defi-engineer; offers /add-skill jupiter if the pack isn't installed]
+```
+
+### Launch a token
+
+```text
+You: Create a Token-2022 token with transfer fees
+Claude: [token-engineer with the token-extensions skill]
+```
+
+### Work through a backlog
+
+```text
+You: /crew 41 42
+Claude: [Intake, research and decisions, then a plan it waits for you to approve; implementation,
+         review and fixes; ends asking you to push the branch and type /ship]
+
+You: /decide
+Claude: [Every open question as numbered briefs, plus a decision page: pick, add notes, Copy answers]
+
+You: /parallel /adversarial plan the migration to Token-2022
+Claude: [Parallel lanes, each key claim put to a proposer and an adversary]
+
+You: great work, now /rep(/adv(check the fee math) and /adv(check the upgrade path))
+Claude: [Both checks run at once; the results land on one HTML report page]
+
+You: /exp rewrite the upload guard, add a CSV export, pick the landing-page palette
+Claude: [One line per task: adversarial, parallel or yours, with the reason; runs the first two,
+         puts the palette on a decision page]
+
+You: /rundown
+Claude: [Decided while you were away, needs your call, in flight, blocked, next]
+```
+
+## What you get
 
 ### 15 Specialized Agents
 
-| Agent | Use For |
+| Agent | Use for |
 |-------|---------|
 | **solana-architect** | System design, account structures, PDAs |
 | **anchor-engineer** | Anchor program development |
 | **pinocchio-engineer** | CU-optimized native programs |
-| **defi-engineer** | DeFi integrations (Jupiter, Kamino, etc.) |
+| **defi-engineer** | DeFi integrations (Jupiter, Kamino and more) |
 | **token-engineer** | Token-2022 extensions, token launches |
 | **solana-frontend-engineer** | React/Next.js dApp frontends |
 | **mobile-engineer** | React Native/Expo mobile dApps |
 | **rust-backend-engineer** | Rust backend services |
 | **devops-engineer** | CI/CD, monitoring, infrastructure |
-| **solana-qa-engineer** | Testing, fuzzing, security |
+| **solana-qa-engineer** | Testing, fuzzing, quality |
 | **tech-docs-writer** | Documentation |
 | **game-architect** | Solana game design, concept docs |
 | **unity-engineer** | Unity/C# with Solana.Unity-SDK |
 | **solana-guide** | Learning and tutorials |
 | **solana-researcher** | Ecosystem research |
 
-Every agent runs on Opus (never a pinned Fable), whatever your session model. See [docs/agents-and-commands.md → Agents](docs/agents-and-commands.md#agents) for the routing.
+Every agent runs on Opus, whatever your session model ([why](docs/agents-and-commands.md#agents)).
 
 ### 54 Slash Commands
 
-**Building:**
-- `/build-program` - Build Anchor or native programs
-- `/build-app` - Build web client
-- `/build-unity` - Build Unity projects (WebGL, PSG1)
-- `/scaffold` - Generate project scaffolding
+**Build:** `/build-program` · `/build-app` · `/build-unity` · `/scaffold`
 
-**Testing & Quality:**
-- `/test-rust` - Run Rust tests
-- `/test-ts` - Run TypeScript tests
-- `/test-dotnet` - Run .NET/Unity tests
-- `/test-and-fix` - Run tests and auto-fix issues
-- `/audit-solana` - Security audit
-- `/audit-infra` - Infra-first security audit (secrets, supply chain, CI/CD, LLM security)
-- `/product-review` - Product quality review with scorecard (`--harsh` to roast)
-- `/diff-review` - AI-powered diff review
-- `/profile-cu` - CU profiling per instruction
-- `/benchmark` - CU benchmarks before/after
-- `/debug-user-tx` - Replay failing user tx, map error to source
-- `/inspect-mint` - Decode a mint's extensions and live authorities from raw bytes
+**Test and quality:** `/test-rust` · `/test-ts` · `/test-dotnet` · `/test-and-fix` · `/audit-solana` · `/audit-infra` · `/product-review` · `/diff-review` · `/profile-cu` · `/benchmark` · `/debug-user-tx` · `/inspect-mint`
 
-**Deployment & Migration:**
-- `/deploy` - Deploy to devnet/mainnet
-- `/migrate-web3` - Migrate web3.js → @solana/kit
-- `/generate-idl-client` - Generate typed clients from IDL
+**Deploy and migrate:** `/deploy` · `/migrate-web3` · `/generate-idl-client`
 
-**Workflow & Setup:**
-- `/quick-commit` - Format, lint, and commit
-- `/pr-description` - Write a verifiable PR body (repro, test plan, risk)
-- `/commit-claude-config` - Version the kit config in git (un-ignore + commit)
-- `/setup-ci-cd` - Setup CI/CD pipeline
-- `/firewall` - Show or switch the firewall tier (Off / Relaxed / Medium / High)
-- `/setup-mcp` - Configure MCP servers
-- `/resync` - Resync external skill submodules
-- `/add-skill` - Install a pinned skill extension on demand, or list them
-- `/write-docs` - Generate documentation
-- `/explain-code` - Explain complex code
-- `/plan-feature` - Plan feature implementation
-- `/update` - Update config to latest upstream
-- `/cleanup` - Initialize forked template, remove scaffolding
-- `/doctor` - Health check for environment + config, one fix-it command per failure
-- `/dream` - Consolidate memory: dedupe, prune, re-rank learnings
+**Workflow and setup:** `/quick-commit` · `/pr-description` · `/commit-claude-config` · `/setup-ci-cd` · `/firewall` · `/setup-mcp` · `/add-skill` · `/resync` · `/write-docs` · `/explain-code` · `/plan-feature` · `/update` · `/cleanup` · `/doctor` · `/dream`
 
-**Agent workflow** (a command per step, from backlog to merge; [how they chain](docs/agents-and-commands.md#how-the-agent-workflow-chains)):
-- `/intake` - PRs, issues, a board or a goal → numbered work list and questions, duplicate work flagged
-- `/research` - Parallel researchers plus an adversary; dated, sourced facts in a file
-- `/decide` - Settle a question by verified panel, or bring it to you as a brief
-- `/plan-work` - Owned tasks with files, interfaces and a review gate each, in a plan file
-- `/implement` - Run an approved plan in worktrees from a pinned commit; no merges
-- `/review-round` - Review by lens, reproduce High and Critical findings, numbered sheet
-- `/fix-wave` - Apply the fixes you approved and re-verify each
-- `/ship` - Merge PRs inside your standing order (only you can run it)
-- `/crew` - Run intake through fix wave, pausing at your gates; ends before `/ship`
-- `/parallel` - Modifier: run any task with parallel agents (only you can run it)
-- `/adversarial` - Modifier: proposer vs adversary on a task's key claims (only you can run it)
-- `/explore` - Triage tasks as adversarial, parallel, serial or yours, then run each that way (only you can run it)
-- `/proceed` - Resume interrupted work without redoing what finished (only you can run it)
-- `/rundown` - What was decided while you were away, what needs your call, what is next
-- `/report` - Put results on a linked HTML page; every page in `.claude/reports/` shares one navigation bar
-- `/adv`, `/par`, `/rep`, `/res`, `/exp` - Short for `/adversarial`, `/parallel`, `/report`, `/research`, `/explore` (only you can run them)
+**Agent workflow:** `/intake` → `/research` → `/decide` → `/plan-work` → `/implement` → `/review-round` → `/fix-wave` → `/ship`, with `/crew` to chain steps 1 to 7. Modifiers and helpers: `/parallel`, `/adversarial`, `/explore`, `/proceed`, `/rundown`, `/report`, and the short names `/adv`, `/par`, `/rep`, `/res`, `/exp`.
 
-### Agent Teams
+What each one does: [docs/agents-and-commands.md](docs/agents-and-commands.md#commands). How the workflow chains, with a diagram: [the agent workflow](docs/agents-and-commands.md#how-the-agent-workflow-chains).
 
-Agent teams are experimental and off by default. Opt in with `{"env": {"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"}}` in `.claude/settings.local.json`, then create multi-agent workflows:
-```
-"Create an agent team: solana-architect for design, anchor-engineer for code, solana-qa-engineer for tests"
+### Skill packs
+
+Installed by default: `solana-dev`, `auditor-skill`, `colosseum` and `anthropic-skills`. `colosseum` needs one sign-in per machine: `npx @colosseum-org/copilot-connect login` (Node 20+).
+
+Add more when a task needs them. List them all, with which are installed and when to use each:
+
+```text
+/add-skill
 ```
 
-### Small Always-On Context
+Install by id (a pack you already have says so):
 
-Only `CLAUDE.md` (program-code house rules and workflow) and one-line agent/command descriptions load every session. The kit ships no `.claude/rules/`; add your own project rules there with `paths:` frontmatter so they load only for matching files.
+```text
+/add-skill jupiter metaplex
+```
 
-### Progressive Skills
+The full catalog, with each pack's caveats: [docs/skill-packs.md](docs/skill-packs.md).
 
-Knowledge loads on-demand:
-- Solana fundamentals
-- Anchor patterns
-- Token-2022 extensions
-- DeFi protocol integrations
-- Unity SDK patterns
-- PlaySolana/PSG1 integration
-- Security auditing
+### MCP servers
 
-Only the core skill packs (solana-dev, auditor-skill, colosseum, anthropic-skills) install by default. `colosseum` needs one sign-in per machine before it can answer anything: `npx @colosseum-org/copilot-connect login` (Node 20+); `/doctor` reports whether that is in place. `anthropic-skills` adds Anthropic's Apache-2.0 frontend-design and webapp-testing as top-level skills in `.claude/skills/<name>/`, which Codex, Grok Build and other agents load too ([docs/other-agents.md](docs/other-agents.md)). It is the one pack that costs you context just by being installed: top-level skills are listed at session start, so budget **~102 tokens per session** for its two descriptions. The three `ext/` core packs cost nothing standing, because Claude Code does not auto-discover `.claude/skills/ext/`. The rest of `.claude/skills/ext/` are extensions the kit pins and installs on demand: `bash install.sh --with <ids>` at install time, or `/add-skill <id>` later. The hub gives each one's install command, and agents run it when a task needs the pack.
+On by default (Claude Code asks once before starting them): **Helius** (on-chain data; needs a key), **solana-dev** (official Solana docs), **Context7** (library docs) and **context-mode** (keeps large output out of context; Node 22.5+).
 
-Need a capability the kit doesn't bundle? See [`.claude/skills/skill-registry.json`](.claude/skills/skill-registry.json) — a curated catalog of opt-in skills/MCPs/repos the agent can install on request, at your own expense (not bundled by default).
+Opt-in through `/setup-mcp`: **Playwright** (browser automation), **Surfpool** (local validator and mainnet fork), **Chainstack** (multi-chain RPC), **Nansen** (wallet intelligence), **Supabase** (your app's Postgres), **Cloudflare** (Workers and DNS) and **Phantom** (a wallet that signs and moves real funds). Read what each exposes first: [docs/configuration.md](docs/configuration.md#optional-mcp-servers).
 
----
-
-## Supported Tech Stack
-
-### Programs
-- **Anchor** - Rapid development with macros
-- **Pinocchio** - Maximum CU optimization
-- **Native Rust** - Full control
-
-### Clients
-- **TypeScript** - @solana/kit, Anchor client
-- **Rust** - solana-sdk, anchor-client
-- **C#/Unity** - Solana.Unity-SDK
-
-### Testing
-- **Bankrun** - Fast TypeScript testing
-- **LiteSVM** - Lightweight Rust testing
-- **Mollusk** - Instruction-level testing
-- **Trident** - Fuzz testing
-
-### Platforms
-- **Web** - React, Next.js
-- **Desktop** - Tauri, Electron
-- **Mobile** - React Native, Expo
-- **Gaming** - Unity (WebGL, PSG1)
-
----
-
-## Project Structure After Setup
+## Project structure after setup
 
 ```
 your-project/
-├── CLAUDE.md              # ← Main config (copied from CLAUDE-solana.md)
+├── CLAUDE.md              # Project instructions (from CLAUDE-solana.md)
 ├── .claude/
-│   ├── agents/            # 15 specialized AI agents
+│   ├── agents/            # 15 specialized agents
 │   ├── commands/          # 54 slash commands
-│   ├── skills/            # Progressive knowledge
-│   │   ├── SKILL.md           # Unified hub (start here)
+│   ├── skills/
+│   │   ├── SKILL.md           # Skill hub: routes each task to the files it needs
 │   │   ├── ext/               # Skill packs: core by default, extensions as installed
-│   │   │   ├── solana-dev/        # Core Solana (Foundation) (core)
-│   │   │   ├── auditor-skill/     # Security audit checklists + vectors (core)
+│   │   │   ├── solana-dev/        # Solana Foundation dev skill (core)
+│   │   │   ├── auditor-skill/     # Security audit checklists and vectors (core)
 │   │   │   ├── colosseum/         # Colosseum Copilot, startup research (core)
-│   │   │   │                      # anthropic-skills is core too, but installs top-level (below)
-│   │   │   ├── ...                # extensions you add: sendai, jupiter, metaplex, magicblock,
-│   │   │   │                      # helius, alchemy, qedgen, solana-fuzz,
-│   │   │   │                      # solana-game, solana-mobile, cloudflare, vercel, supabase,
-│   │   │   │                      # solana-new, sign-safe, counterparty-gate, get-shit-pretty,
-│   │   │   │                      # community-moderation, position-manager-skill,
-│   │   │   │                      # content-gen-skill, writer-style-skill, frontend-slides,
-│   │   │   │                      # superseo, expo, duckdb, crypto-legal, obsidian-skills,
-│   │   │   │                      # huggingface-skills, dune, circle,
-│   │   │   │                      # knowledge-work, mongodb, elevenlabs, light-protocol,
-│   │   │   │                      # gmgn, redis, resend, pulumi, meteora-invent,
-│   │   │   │                      # playwright-skill, gsap-skills, startup-builder
+│   │   │   └── ...                # Extensions you add: sendai, jupiter, metaplex, magicblock,
+│   │   │                          # helius, alchemy, qedgen, solana-fuzz,
+│   │   │                          # solana-game, solana-mobile, cloudflare, vercel, supabase,
+│   │   │                          # solana-new, sign-safe, counterparty-gate, get-shit-pretty,
+│   │   │                          # community-moderation, position-manager-skill,
+│   │   │                          # content-gen-skill, writer-style-skill, frontend-slides,
+│   │   │                          # superseo, expo, duckdb, crypto-legal, obsidian-skills,
+│   │   │                          # huggingface-skills, dune, circle,
+│   │   │                          # knowledge-work, mongodb, elevenlabs, light-protocol,
+│   │   │                          # gmgn, redis, resend, pulumi, meteora-invent,
+│   │   │                          # playwright-skill, gsap-skills, startup-builder
 │   │   ├── extensions.txt     # Extensions this project installed (kept by /update)
-│   │   ├── skill-registry.json # Pack tiers (core/extension) + opt-in add-on catalog
-│   │   ├── skill-packs/      # Work → pack index: which extension or add-on to offer
-│   │   ├── frontend-design/  # anthropic-skills (core), with webapp-testing/
-│   │   ├── token-extensions/ # Token-2022 extensions skill
-│   │   ├── backend-async.md  # Axum/Tokio patterns
+│   │   ├── skill-registry.json # Pack tiers and pins, plus the opt-in add-on catalog
+│   │   ├── skill-packs/       # Local skill: which pack fits which work
+│   │   ├── frontend-design/   # anthropic-skills (core), with webapp-testing/
+│   │   ├── token-extensions/  # Local skill: Token-2022 extensions
+│   │   ├── backend-async.md   # Axum/Tokio patterns
 │   │   ├── address-lookup-tables.md  # ALTs, v0 fallback
-│   │   ├── keeper-ops.md     # Keepers and cranks
-│   │   ├── monitoring.md     # Post-deploy alerts
+│   │   ├── keeper-ops.md      # Keepers and cranks
+│   │   ├── monitoring.md      # Post-deploy alerts
 │   │   ├── csharp-unity-conventions.md  # C#/Unity build and player gotchas
-│   │   └── deployment.md     # Deploy workflows
+│   │   └── deployment.md      # Deploy workflows
+│   ├── reports/           # /decide and /report pages (gitignored)
 │   ├── security.json      # Firewall tier in force (Relaxed by default)
 │   └── settings.json      # Permissions, sandbox and hooks, generated from the tier
-├── .mcp.json              # MCP server configs (project root)
+├── .mcp.json              # MCP servers
 ├── .safe-ai-skill/        # safe-ai-skill project policy
 ├── .env.schema            # varlock schema: key names and which are secret (commit it)
 ├── programs/              # Your Solana programs
@@ -282,164 +271,40 @@ your-project/
 └── ...
 ```
 
----
+## Customize
 
-## Usage Examples
+- **Project context:** add a section to `CLAUDE.md` with what every session should know: program IDs, the main token mint, patterns specific to this project.
+- **Permissions:** `/firewall <tier>` switches tier; restart Claude Code to apply it. The permission and sandbox block in `.claude/settings.json` is regenerated from the tier, so put your own rules in `.claude/settings.local.json`, which `/update` never touches.
+- **API keys:** `/setup-mcp`, or edit `.env`. To keep keys in a secret manager, use [varlock](docs/configuration.md#secrets-with-varlock) with the installed `.env.schema`.
 
-### Start a New Program
-```
-You: Create an escrow program
-Claude: [Uses solana-architect to design, anchor-engineer to implement]
-```
-
-### DeFi Integration
-```
-You: Integrate Jupiter swaps into the program
-Claude: [Uses defi-engineer with Jupiter protocol skills]
-```
-
-### Build and Test
-```
-You: /build-program
-Claude: [Runs anchor build, reports any errors]
-
-You: /test-rust
-Claude: [Runs cargo test, shows results]
-```
-
-### Profile Performance
-```
-You: /profile-cu
-Claude: [Reports CU usage per instruction, suggests optimizations]
-```
-
-### Deploy
-```
-You: /deploy devnet
-Claude: [Deploys to devnet, provides program ID]
-```
-
-### Token Launch
-```
-You: Create a Token-2022 token with transfer fees
-Claude: [Uses token-engineer with the token-extensions skill]
-```
-
-### Work Through a Backlog
-```
-You: /crew 41 42
-Claude: [Intake, research and decisions, then a plan it stops for you to approve; implementation,
-         review and fixes; ends asking you to push the branch and type /ship]
-
-You: /parallel /adversarial plan the migration to Token-2022
-Claude: [Loads both: parallel lanes, each key claim put to a proposer and an adversary]
-
-You: great work, now /rep(/adv(check the fee math) and /adv(check the upgrade path)), also /par(update the docs, add the tests and regenerate the client)
-Claude: [Prints the split; both adversarial runs and the three lanes start together;
-         the report waits for its two]
-
-You: /exp rewrite the secret-upload guard, add a CSV export, pick the landing-page palette
-Claude: [One line per task: adversarial, parallel, yours, each with its reason; runs the first two,
-         puts the palette on a decision page]
-
-You: /rundown
-Claude: [Decided while you were away, needs your call, in flight, blocked, next]
-```
-
----
-
-## Customization
-
-### Add Project-Specific Context
-
-Edit your `CLAUDE.md` to add:
-
-```markdown
-## Project-Specific
-
-- Program ID: `YourProgram...`
-- Main token: `TokenMint...`
-- Custom patterns for this project
-```
-
-### Adjust Permissions
-
-Run `/firewall` to switch tier, then restart Claude Code — permission and sandbox rules are read once at session start, so the session you are in keeps the rules it began with, whether you tightened or loosened them. The permission and sandbox block in `.claude/settings.json` is generated from the tier and rewritten whole when it changes, so put your own rules in `.claude/settings.local.json`, which `/update` never touches — the kit's rewrite only replaces the rules it wrote itself. [README → Firewall tiers](README.md#firewall-tiers) covers what each tier opens and closes, and [docs/firewall.md](docs/firewall.md) what the tiers cannot enforce.
-
-### Configure MCP Servers
-
-Edit `.env` to add API keys for MCP servers (Helius). Run `/setup-mcp` for guided setup and the optional servers. For the keys themselves we recommend varlock: the installed `.env.schema` lets it validate `.env` and start Claude Code with the values, from a secret manager if you like — [docs/configuration.md → Secrets with varlock](docs/configuration.md#secrets-with-varlock).
-
----
-
-## Updating
-
-Inside Claude Code:
+## Update
 
 ```text
 /update
 ```
 
-Or from your project's root (replace `your-project` with its path):
-
-```bash
-cd your-project
-```
+The same from your project's root:
 
 ```bash
 SOLANA_AI_KIT_BRANCH="$(bash .claude/bin/kit-ref.sh)" bash .claude/bin/update.sh
 ```
 
-Install a skill extension when a task needs one. `/add-skill` with no id lists them; replace `sendai` with the id you need:
-
-```text
-/add-skill sendai
-```
-
-Check that every link in the skill hub resolves (in a fork of the kit repo, this also moves the `ext/` submodules to their latest upstream commits):
-
-```text
-/resync
-```
-
----
+`/resync` checks that every link in the skill hub resolves.
 
 ## Troubleshooting
 
-**Claude doesn't use the config:**
-- Ensure `CLAUDE.md` is in your project root
-- Ensure `.claude/` folder is in your project root
-- Restart Claude Code
-
-**Commands not working:**
-- Check `.claude/settings.json` permissions
-- Ensure command files are in `.claude/commands/`
-
-**Agent not spawning:**
-- Verify agent file exists in `.claude/agents/`
-- Check agent description matches your request
-
-**MCP servers not connecting:**
-- Run `/setup-mcp` to verify configuration
-- Check API keys are set in environment
-
-**Skill packs in `.claude/skills/ext/` missing or empty:**
-- In an installed project they are plain copies: run `/update` to fetch the core packs and the extensions you installed
-- In a fork of the kit repo they are git submodules: run `git submodule update --init --recursive`
-
-**A skill link points to a missing `ext/` folder:**
-- It is an extension: run the `bash .claude/bin/skills.sh add <id>` command given next to the link, or `/add-skill <id>`
-
----
+| Problem | Fix |
+|---------|-----|
+| Claude ignores the config | Check `CLAUDE.md` and `.claude/` are at the project root, then restart Claude Code |
+| A command or agent is missing | Check the file exists in `.claude/commands/` or `.claude/agents/`; run `/doctor` |
+| MCP servers don't connect | Run `/setup-mcp`; check the API keys in `.env` |
+| `.claude/skills/ext/` packs are missing or empty | Run `/update`, which fetches the core packs and the extensions you installed (in a fork of the kit repo: `git submodule update --init --recursive`) |
+| A skill link points at a missing `ext/` folder | That pack is an extension: `/add-skill <id>` |
+| A firewall change didn't apply | Rules load at session start: restart Claude Code |
 
 ## Resources
 
-- [CLAUDE-solana.md](./CLAUDE-solana.md) - Full configuration reference
-- [.claude/agents/](./.claude/agents/) - All agent definitions
-- [.claude/commands/](./.claude/commands/) - All commands
-- [.claude/skills/](./.claude/skills/) - Knowledge base
-- [.mcp.json](./.mcp.json) - MCP server configs
-
----
-
-**Ready to build on Solana!**
+- [README](README.md): overview, screenshots and the full documentation index
+- [CLAUDE-solana.md](CLAUDE-solana.md): the project instructions the install writes to `CLAUDE.md`
+- [.claude/agents/](.claude/agents/), [.claude/commands/](.claude/commands/), [.claude/skills/](.claude/skills/): every agent, command and skill
+- [.mcp.json](.mcp.json): the MCP server configuration

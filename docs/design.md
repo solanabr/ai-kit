@@ -2,29 +2,27 @@
 
 Why the always-on context is small, how the rest arrives on demand, and the stack the kit assumes.
 
-## Progressive disclosure, by default
+## Load little, route the rest
 
-The idea here is to provide a generic CLAUDE.md that relies on subagents to plan and execute actions, dynamically loading markdown files, saving tokens and context in the end of the day. This config fully leverages the official Claude Code config recommendations:
+Every session and every subagent pays for what loads up front, so the kit keeps that small and fetches the rest when a task needs it:
 
-- Nothing loads up front except a small CLAUDE.md, one-line agent/command descriptions and, in a repository that keeps a [decision record](decisions.md), the short list of decisions in force; agent, command and skill bodies load only when used;
-- SKILL.md is a mega hub to dynamically-disclosed skill files that are directly fetched from the best skill repos distributed across the ecosystem (Solana Foundation, Colosseum, Solana Mobile, SendAI, etc);
-- Plus, its CLAUDE-solana.md is less than half the size of the usual CLAUDE.md, leaving space for its self improvements programmed into the agents, noting and learning from anti-patterns, errors, recurrency and more. For less important notes, CLAUDE.local.md is constantly maintained by agents as well and, on monorepos, per-folder CLAUDE.md is also maintained.
+- **Up front:** a short `CLAUDE.md` (the house rules and workflow a strong model would not infer), the one-line descriptions of agents, commands and top-level skills, and, in a repository that keeps a [decision record](decisions.md), the short list of decisions in force.
+- **On demand:** agent, command and skill bodies, which load only when used.
+- **Routed:** [`.claude/skills/SKILL.md`](../.claude/skills/SKILL.md) is a hub that sends each task to the specific files it needs in the [skill packs](skill-packs.md), pinned from the ecosystem's own repositories (Solana Foundation, Colosseum, Solana Mobile, SendAI and others).
+- **Delegated:** the main session plans and hands work to specialized agents, each of which loads only its own context.
 
-Current multi-agent workflow favors monorepos, so we use a single CLAUDE.md/config for the whole project while leveraging agents and context-specific skills to solve each step of builder flow.
+The kit favours one `CLAUDE.md` for the whole project, which suits monorepos; add a `CLAUDE.md` per package for decisions scoped to it, and Claude Code loads it when working there. Agents record what they learn: patterns and corrections in `CLAUDE.md`, scratch notes in `CLAUDE.local.md` (gitignored).
 
-## Token-Efficient Design
+## Keeping tokens down
 
-- CLAUDE.md is delivered as a user message (not system prompt) — shorter = better adherence
-- Skills load progressively (not all at once)
-- Agents reference skills instead of duplicating content
-- No always-loaded rules: Claude Code reads only `paths:` from a rule file and loads anything else every session, so the kit ships no rules and `validate.sh` fails on an unscoped one
-- Agent and command descriptions are listed in every session, so they stay one or two sentences
-- `CLAUDE.local.md` for private scratch notes (gitignored, never shared)
-- Subdirectory CLAUDE.md files lazy-load in monorepos
-- Decision frameworks live in agents, not global context
-- The user's decisions reach agents by hook, not through CLAUDE.md: only a repository that keeps a record pays for the list, which stays near 1.5K tokens, and an agent is handed it again only when it changes
+- `CLAUDE.md` is delivered as a user message, not the system prompt, so shorter means better adherence.
+- Skills load progressively, and agents reference skills instead of repeating them.
+- No always-loaded rules: Claude Code reads only `paths:` from a rule file and loads any other rule every session, so the kit ships none, and `validate.sh` fails on an unscoped one.
+- Agent and command descriptions are listed every session, so each stays one or two sentences.
+- Decision frameworks live in agents, not in the global context.
+- Your decisions reach agents by hook rather than through `CLAUDE.md`: only a repository with a record pays for the list (about 1.5K tokens), and an agent gets it again only when it changes.
 
-## Modern Stack (2026)
+## The stack (2026)
 
 | Layer | Stack |
 |-------|-------|
