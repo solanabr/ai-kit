@@ -33,7 +33,7 @@ Run it from your project's root. Browse every agent, command and skill pack on t
 
 ## Quick start
 
-You need Claude Code, git and Node.js; program work also needs the Solana toolchain (Rust, the Solana CLI, Anchor). `/doctor` checks all of it after the install.
+You need Claude Code 2.1.295 or newer, git and Node.js; program work also needs the Solana toolchain (Rust, the Solana CLI, Anchor). `/doctor` checks all of it after the install.
 
 **1. Install** from your project's root. An existing `CLAUDE.md` is saved as `CLAUDE.md.bak` and replaced, so merge your own rules back in afterwards; an existing `.mcp.json` is kept.
 
@@ -229,15 +229,15 @@ The kit pins safe-ai-skill **1.3.4** (commit `8920686b`), and `/update` moves an
 
 One tier is in force per project; **Relaxed** is the default, and the right choice if you are unsure. `/firewall` shows the tier and `/firewall <tier>` switches it; restart Claude Code to apply the change.
 
-Every tier refuses the irreversible on-chain commands (`--final`, `program-v4 finalize`, `spl-token authorize --disable`) and a recursive `rm` aimed at a root, home or project directory, and keeps keys and credential stores out of the Read tool.
+On mainnet every tier refuses a transfer of SOL and the irreversible on-chain commands (`--final`, `program-v4 finalize`, `spl-token authorize --disable`, a burn). Every tier also refuses a recursive `rm` aimed at a root, home or project directory, and keeps keys and credential stores out of the Read tool.
 
 | Tier | Use it for | Reads blocked | On-chain and destructive |
 |------|------------|---------------|--------------------------|
-| **Off** | A container or throwaway VM | Only keys and credential stores, through the Read tool; no sandbox | Only the every-tier refusals, such as `--final`; safe-ai-skill still asks on mainnet |
-| **Relaxed** (default) | Local development | SSH and GPG keys, the default wallet, cloud and registry tokens, browser profiles, shell history. The project's `.env` stays readable | Every on-chain write asks (a local validator excepted); `kill -1` refused |
-| **Medium** | Reading code you did not write | Relaxed's, plus all wallet files, session transcripts and `gh` credentials | As Relaxed, plus `gh api`, `kill -9`, `docker system prune` and publishing denied |
+| **Off** | A container or throwaway VM | Only keys and credential stores, through the Read tool; no sandbox | Only the every-tier refusals, such as `--final` on mainnet; safe-ai-skill still asks on mainnet |
+| **Relaxed** (default) | Local development | SSH and GPG keys, the default wallet, cloud and registry tokens, browser profiles, shell history. The project's `.env` stays readable | On-chain writes ask on mainnet, and run on devnet, testnet and a local validator; `kill -1` refused |
+| **Medium** | Reading code you did not write | Relaxed's, plus all wallet files, session transcripts, and `gh` and cloud CLI credentials | Every on-chain write asks, and transfers of SOL and irreversible commands are refused on every cluster. `gh api`, `kill -9`, `docker system prune` and publishing denied |
 | **High** | A repo you distrust, or a machine with production credentials | Everything outside the working directory and toolchain, and `.env` | As Medium, plus mainnet writes, force push and `gh pr merge` denied; `git rebase` asks |
-| **Maintainer** | This kit's own repository, nothing else | As Relaxed | As Relaxed: `--final` refused, mainnet writes ask |
+| **Maintainer** | This kit's own repository, nothing else | As Relaxed | As Relaxed: `--final` refused on mainnet, where other writes ask |
 
 Below High the agent can edit your `.claude/settings.json` and `.mcp.json`, since they are your own configuration; High locks them too. The guard hooks and safe-ai-skill's policy are locked at every tier. Each tier in detail, and what no tier protects against: [docs/firewall.md](docs/firewall.md#the-tiers-in-detail).
 

@@ -7,10 +7,10 @@ Deploy the workspace program(s) to the cluster in $ARGUMENTS (default `devnet`).
 
 ## Devnet
 
-1. `solana config get` and `solana address`: confirm the RPC URL and the deployer. Keep keypair paths under `~/.config/solana/` out of commands (the secrets hook blocks them) and rely on the configured default signer.
+1. `solana config get` and `solana address`: confirm the RPC URL and the deployer. Rely on the configured default signer, and keep keypair paths under `~/.config/solana/` out of commands: safe-ai-skill refuses one anywhere but in a Solana CLI's own signer flag.
 2. New program: `anchor keys sync` so `declare_id!` and `Anchor.toml` match `target/deploy/<name>-keypair.json`, then rebuild with `/build-program`. Skipping this gives `DeclaredProgramIdMismatch` at runtime.
 3. Fund: `solana airdrop 2` (rate-limited; fall back to the web faucet). Cost: `solana rent <size of the .so in bytes>`; the deploy needs about twice that until the buffer closes.
-4. Deploy with the cluster in the command, so the approval prompt shows it: `anchor deploy --provider.cluster devnet`, or `solana program deploy target/deploy/<name>.so -u devnet`.
+4. Deploy with the cluster in the command, so no default sends it elsewhere: `anchor deploy --provider.cluster devnet`, or `solana program deploy target/deploy/<name>.so -u devnet`.
 5. Publish the IDL; in Anchor 1.x it lives in Program Metadata: `anchor idl init --filepath target/idl/<name>.json` the first time, `anchor idl upgrade --filepath target/idl/<name>.json` after upgrades.
 6. Verify with `solana program show <PROGRAM_ID>` (authority, data length) and run the integration tests against devnet.
 7. Record the ID in `.program-id-devnet` and in the app env (e.g. `NEXT_PUBLIC_PROGRAM_ID`).
@@ -40,7 +40,8 @@ After a deploy, merge what it proved into the Build Status table of `.claude/con
 
 ## Guardrails
 
-- Deploys, upgrades, buffer writes, `extend`, program and buffer closes and authority changes stop for the user's approval on every cluster. The prompt names the cluster it resolved (from `-u`/`--url`/`--provider.cluster`, else `Anchor.toml` or `solana config`). On mainnet, get the step 1 go-ahead first; the prompt is a second check, not a replacement.
-- `--final`, `solana program close --bypass-warning`, `solana program-v4 finalize` and `spl-token authorize --disable` can't be undone, so they are blocked for Claude. Give the user the exact command to run.
+- Deploys, upgrades, buffer writes, `extend`, program and buffer closes and authority changes stop for the user's approval on mainnet, and where the on-chain hook cannot identify the cluster. At the `medium` and `high` firewall tiers they stop on devnet, testnet and a local validator too, and `high` denies mainnet. The prompt names the cluster it resolved (from `-u`/`--url`/`--provider.cluster`, else `Anchor.toml` or `solana config`). On mainnet, get the step 1 go-ahead first; the prompt is a second check, not a replacement.
+- `--final`, `solana program close --bypass-warning`, `solana program-v4 finalize` and `spl-token authorize --disable` can't be undone, so on mainnet they are blocked for Claude, as a transfer of SOL is. Give the user the exact command to run.
 - A failed or interrupted deploy leaves its SOL in a buffer account. Either resume with `solana program deploy --buffer <buffer-keypair>` once the user has recovered that keypair from the printed seed phrase (`solana-keygen recover`), or reclaim the SOL with `solana program close --buffers`.
+- If a build, an `anchor keys` command or the deploy fails with `Unable to read keypair file`, stop and don't run `anchor keys sync`: a read rule is keeping anchor from `target/deploy/<name>-keypair.json`, and anchor writes a new keypair over the file it can't read, so a sync would move the program to a new ID. Tell the user to check the sandbox's read rules (`bash .claude/bin/firewall.sh show` names one that does this) and to restore `target/deploy/*-keypair.json` from git or a backup.
 - Never print keypair files or seed phrases.

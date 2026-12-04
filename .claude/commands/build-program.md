@@ -18,6 +18,7 @@ Build the program(s) in this workspace ($ARGUMENTS: optional program name) so `t
 - Platform-tools corrupted or half-downloaded: `cargo build-sbf --force-tools-install`.
 - `feature edition2024 is required` or "requires rustc 1.xx": `cargo build-sbf` uses the Rust/Cargo bundled in platform-tools, not your rustup toolchain. Pin the offending crate (`cargo update -p <crate> --precise <older version>`) or move to newer platform-tools (`agave-install update`, or `--tools-version`).
 - `overflow-checks must be specified`: set `overflow-checks = true` under `[profile.release]` in the workspace `Cargo.toml`. It also makes unchecked arithmetic panic instead of silently wrapping.
+- `Unable to read keypair file` from `anchor build` or an `anchor keys` command: stop, and don't run `anchor keys sync`. A read rule is keeping anchor from `target/deploy/<name>-keypair.json`, and anchor writes a new keypair over the file it can't read, so the program ID there may be gone; a sync would copy the new one into `declare_id!` and `Anchor.toml`. Tell the user to check the sandbox's read rules (a `Read()` deny or a `denyRead` over the file; `bash .claude/bin/firewall.sh show` names one), and to restore `target/deploy/*-keypair.json` from git or a backup before the next build.
 - Binary too large: `lto = "fat"` and `codegen-units = 1` in `[profile.release]`; `opt-level = "s"` or `"z"` trades CU for size; drop heavy dependencies.
 
 ## Output

@@ -165,10 +165,25 @@ for c in ('list', 'add sendai', 'prune', 'select a b', 'uninstalled'):
 " 2>/dev/null | tr '\n' ' ')"
 assert_eq "list=yes add=yes prune=no select=no uninstalled=no " "$SKILLS_ALLOW" "only skills.sh list and add run without a prompt"
 
-# Secret access and irreversible on-chain actions are hard blocks.
+# Secret access and repointing the default signer are hard blocks.
 for r in "Read(~/.ssh/**)" "Read(~/.config/solana/id.json)" "Bash(cat *keypair*.json)" "Bash(gh auth token *)" \
-         "Bash(solana program set-upgrade-authority *--final*)" "Bash(solana program close *--bypass-warning*)"; do
+         "Bash(solana config set *-k*)"; do
   assert_rule deny "$r" yes "permissions.deny has $r"
+done
+# So are irreversible on-chain actions and a transfer of SOL, on mainnet. A rule cannot see the
+# cluster, so this file, Relaxed's, carries none for them since rule set 15 (Medium and High
+# do: test_firewall.sh) and the on-chain hook it wires refuses them. Both halves are asserted
+# here, because dropping the rule is only safe while the hook holds.
+for r in "Bash(solana program set-upgrade-authority *--final*)" "Bash(solana program close *--bypass-warning*)" \
+         "Bash(solana transfer *)" "Bash(spl-token burn *)"; do
+  assert_rule deny "$r" no "permissions.deny leaves $r to the on-chain hook"
+done
+for c in "solana program set-upgrade-authority PID --final --url mainnet-beta" "solana program close PID --bypass-warning --url mainnet-beta" \
+         "solana transfer ADDR 1 --url mainnet-beta" "spl-token burn ACCT 1 --url mainnet-beta"; do
+  HOOK_RC=0
+  python3 -c 'import json, sys; print(json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": sys.argv[1]}}))' "$c" \
+    | CLAUDE_PROJECT_DIR="$REPO_ROOT" KIT_FIREWALL_HEADLESS=0 sh "$REPO_ROOT/.claude/hooks/onchain-guard.sh" >/dev/null 2>&1 || HOOK_RC=$?
+  assert_eq "2" "$HOOK_RC" "the on-chain hook refuses it at the shipped tier: $c"
 done
 # Destructive filesystem commands stay hard blocks. "mkfs*" also catches mkfs.ext4,
 # which "mkfs *" misses. The rm rules are exact targets since rule set 10: the old
@@ -214,7 +229,7 @@ for c in "git config user.email dev@example.com" "git config --global user.name 
 done
 # Relaxed emits no ask rules at all: an ask is a hard failure under `claude -p`, and Relaxed
 # is what runs headless and in CI, so every prompt it wants is a hook returning
-# permissionDecision "ask" (see test_hooks.sh), which goes silent with no user to ask. An
+# permissionDecision "ask" (see test_hooks.sh), which decides for itself with no user to ask. An
 # earlier note here called ask unreliable; FIREWALL-SPEC.md §1.1 corrects it (a
 # content-scoped ask fires). High alone emits two, which test_firewall.sh pins.
 ASK_LEN="$(json_len '["permissions"]["ask"]')"

@@ -14,7 +14,7 @@ When sources overlap: a protocol's official skill wins for its own SDK (Jupiter,
 
 These load when the plugin is enabled. Commands and skills are namespaced under `solana-ai-kit:` (for example `/solana-ai-kit:deploy`).
 
-- [skill-registry.json](../skill-registry.json): catalog of opt-in add-on skills, plugins and MCPs that are not bundled. Search it by domain or tag and run an entry's install command only after the user confirms and `safe-ai-skill add skill|mcp <source>` returns `proceed: true`. Entries with a `tier` are the full install's pinned skill packs; their `source` is the upstream repo.
+- [skill-registry.json](../skill-registry.json): catalog of opt-in add-on skills, plugins and MCPs that are not bundled. Search it by domain or tag and run an entry's install command only after the user confirms and `safe-ai-skill add skill|mcp <source>` returns `proceed: true`. That check is the user's to run, because safe-ai-skill refuses it from an agent: ask them to type `! safe-ai-skill add skill|mcp <source>` and continue from the JSON it prints. An unpinned source is held (`proceed: false`) until they accept its findings and rerun it with `--yes`. Entries with a `tier` are the full install's pinned skill packs; their `source` is the upstream repo.
 - [address-lookup-tables.md](../address-lookup-tables.md): lookup tables for wallets without v1: create, extend, attach to a v0 message, freeze, close
 - [keeper-ops.md](../keeper-ops.md): keepers and cranks in production: race handling, one sender, slot schedules, profitability, bundles, signer limits
 - [monitoring.md](../monitoring.md): alerts for a deployed program: on-chain signals, service metrics and thresholds, wiring

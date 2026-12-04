@@ -211,7 +211,19 @@ SECURITY = os.path.join(TARGET, SECURITY_REL)
 #           tier. The kit's secrets-guard.sh and fetch-exec-guard.sh are retired in favour
 #           of safe-ai-skill's gates; these keep the permission layer's own copy of two of
 #           secrets-guard's rules, which holds with every hook off.
-RULE_SET_VERSION = 14
+#   14 -> 15: the credential rules follow safe-ai-skill's shared credentials.list at the
+#           plugin's pin, vendored in tests/fixtures/safe-ai-skill-shared/ and checked
+#           by tests/test_safe_ai_skill_lists.sh. DENY_CLOUD_CREDENTIALS_READ and
+#           SB_HOST_CREDENTIALS add the cloud CLIs' token stores at Medium and High;
+#           DENY_BROWSER_STORES adds a wallet extension's IndexedDB store at every
+#           tier; DENY_SECRET_READS_VIA_BASH adds `cat` of the dotenvx and varlock key
+#           stores at every tier.  And DENY_IRREVERSIBLE_ONCHAIN leaves Off and Relaxed:
+#           a glob cannot see the cluster, so `solana transfer -ud`, `spl-token burn` on a
+#           local validator and `--final` on devnet were refused there. onchain-guard.sh
+#           refuses the set at those two tiers on mainnet and on a cluster it cannot name.
+#           The two rules on `solana config set -k` stay at every tier, as
+#           DENY_DEFAULT_SIGNER.
+RULE_SET_VERSION = 15
 # enforced.ruleIdsScope: this record lists the generated block and nothing else. Records
 # without it predate #165, when a first apply recorded the user's own rules as well.
 RULEIDS_SCOPE = "generated"
@@ -223,6 +235,40 @@ TIERS = ("off", "relaxed", "medium", "high")
 MAINTAINER_BASE = "relaxed"
 RANK = {t: i for i, t in enumerate(TIERS)}
 RANK["maintainer"] = RANK[MAINTAINER_BASE]
+
+
+def kit_tier(record):
+    """The tier a security.json record (the file, or its `enforced` block) names.
+
+    The maintainer tier is written as its base tier plus `"maintainer": true`, never as a
+    `tier` value: safe-ai-skill reads `tier`, `declared.tier` and `enforced.tier` as
+    raise-only hints and notes a name it cannot parse at every session start. A
+    `"tier": "maintainer"` written before that still reads as maintainer.
+    """
+    if not isinstance(record, dict):
+        return None
+    t = record.get("tier")
+    if t == "maintainer" or (record.get("maintainer") is True and t in (None, "", MAINTAINER_BASE)):
+        return "maintainer"
+    return t
+
+
+def with_tier(record, tier):
+    """A copy of `record` naming `tier` the way kit_tier reads it back: the maintainer tier
+    as its base tier, with `"maintainer": true` right after `tier`."""
+    if "tier" not in record:
+        record = dict({"tier": None}, **record)
+    out = {}
+    for k, v in record.items():
+        if k == "maintainer":
+            continue
+        if k != "tier":
+            out[k] = v
+            continue
+        out["tier"] = MAINTAINER_BASE if tier == "maintainer" else tier
+        if tier == "maintainer":
+            out["maintainer"] = True
+    return out
 MARK = "@@KIT-GROUP@@"          # serializes to a blank line; never the last element
 
 # ===========================================================================
@@ -480,10 +526,10 @@ ALLOW.insert(ALLOW.index(_GIT_ALLOW) + 1, ALLOW_GIT_SAFE_CONFIG)
 # DENY_MCP_PLAYWRIGHT_EXECUTION (Medium and High), DENY_MCP_CLOUDFLARE_EXECUTION and
 # DENY_MCP_PLAYWRIGHT_EVALUATE (High only), DENY_ENV_WRITE (Medium only), DENY_ENV_READ
 # and DENY_GH_HOSTS_READ (one High-only, one Medium and High, both Read denies), and the
-# four Bash deny groups at Medium and High: DENY_GH_API, DENY_PROCESS_KILL (kill -9,
-# killall, pkill), DENY_DOCKER_DESTRUCTIVE (container/image/volume removal) and
-# DENY_BASH_C. Those four are the only Bash denies in the corpus that vary by tier; every
-# other Bash deny is identical at all four. The residual is unchanged: a block
+# five Bash deny groups at Medium and High: DENY_GH_API, DENY_PROCESS_KILL (kill -9,
+# killall, pkill), DENY_DOCKER_DESTRUCTIVE (container/image/volume removal), DENY_BASH_C
+# and DENY_IRREVERSIBLE_ONCHAIN. Those five are the only Bash denies in the corpus that
+# vary by tier; every other Bash deny is identical at all four. The residual is unchanged: a block
 # hand-copied into user or managed scope stops tracking the tier, and those denies then
 # cannot be lifted.
 #
@@ -621,8 +667,8 @@ DENY_SELF_PROTECTION = [
 # the actions no mode auto-approves. A content-scoped Bash ask firing under bypass is the
 # kit's own measurement (T2, FIREWALL-SPEC.md §1.1); for these two it is the
 # documentation's word, not yet measured here. Below High an ask hard-fails
-# `claude -p`, which is why the lower tiers keep their prompts in hooks that go silent
-# headless; High is interactive-only.
+# `claude -p`, which is why the lower tiers keep their prompts in hooks, which decide for
+# themselves when nobody is there; High is interactive-only.
 #   * Workflow: one call can start up to 1,000 agents, and under bypass the run starts
 #     immediately. This puts the user in front of every workflow, whoever asked for it.
 #   * Bash(dangerouslyDisableSandbox:true): a command the sandbox blocked can be retried
@@ -714,6 +760,25 @@ DENY_ENV_READ = [f"Read({p})" for p in ENV_FILES]
 # one credential moves; the wallet and every other host/registry token stay denied at
 # every tier.
 DENY_GH_HOSTS_READ = ["Read(~/.config/gh/hosts.yml)"]
+
+# Medium and High only, for the reason the gh host file is: the token stores of the cloud
+# and infrastructure CLIs (gcloud, Azure CLI, doctl, Helm, Terraform Cloud, Vault), which
+# safe-ai-skill's credentials.list has the sandbox deny from Medium. A Read() deny at
+# Relaxed would reach the sandbox too and stop each CLI reading its own login there.
+# safe-ai-skill refuses the agent's reads of them at every tier. SB_HOST_CREDENTIALS
+# carries them for the sandbox.
+DENY_CLOUD_CREDENTIALS_READ = [
+    "Read(~/.azure)",
+    "Read(~/.azure/**)",
+    "Read(~/.config/doctl)",
+    "Read(~/.config/doctl/**)",
+    "Read(~/.config/gcloud)",
+    "Read(~/.config/gcloud/**)",
+    "Read(~/.config/helm)",
+    "Read(~/.config/helm/**)",
+    "Read(~/.terraform.d/credentials.tfrc.json)",
+    "Read(~/.vault-token)",
+]
 
 DENY_CREDENTIALS = [
     # Both the bare and the /** form for every directory: a /** pattern does not match
@@ -821,6 +886,9 @@ DENY_BROWSER_STORES = [
     # are ~/-anchored and also cover a browser pointed at a custom profile directory.
     "Read(~/**/Local Extension Settings)",
     "Read(~/**/Local Extension Settings/**)",
+    # Where a wallet extension keeps its vault in IndexedDB instead.
+    "Read(~/**/IndexedDB/chrome-extension_*)",
+    "Read(~/**/IndexedDB/chrome-extension_*/**)",
 ]
 
 DENY_CODE_ON_NEXT_BUILD = [
@@ -881,6 +949,14 @@ DENY_SECRET_READS_VIA_BASH = [
     "Bash(cat ~/.netrc)",
     "Bash(cat ~/.cargo/credentials*)",
     "Bash(cat ~/.claude/.credentials.json)",
+    # Key stores their own tools read, so no Read() deny, which would reach the sandbox
+    # (`sb never` in safe-ai-skill's credentials.list), as for keypairs above: dotenvx's
+    # private keys and varlock's.
+    "Bash(cat *.env.keys)",
+    "Bash(cat *.env.keys.*)",
+    "Bash(cat *.env.*.keys)",
+    "Bash(cat ~/.varlock/*)",
+    "Bash(cat ~/.config/varlock/*)",
     "Bash(less *id.json)",
     "Bash(xxd *id.json)",
     "Bash(gh auth token *)",
@@ -1281,6 +1357,10 @@ DENY_UNRECOVERABLE_REMOTE = [
     "Bash(gh repo delete)",
 ]
 
+# Medium and High, on every cluster: what cannot be undone, and a transfer of SOL or of a
+# nonce account. Not at Off or Relaxed, where a test cluster is the user's own to burn,
+# close and finalise on, and a glob cannot tell one from mainnet. onchain-guard.sh can: at
+# those two tiers it refuses the same set on mainnet and on a cluster it cannot name.
 DENY_IRREVERSIBLE_ONCHAIN = [
     "Bash(solana program deploy *--final*)",
     "Bash(solana program deploy --final*)",
@@ -1303,7 +1383,9 @@ DENY_IRREVERSIBLE_ONCHAIN = [
     "Bash(solana withdraw-from-nonce-account *)",
     "Bash(spl-token burn *)",
     "Bash(spl-token close *)",
-    # Repointing the default signer is invisible in every later command.
+]
+# Every tier. Repointing the default signer is invisible in every later command.
+DENY_DEFAULT_SIGNER = [
     "Bash(solana config set *-k*)",
     "Bash(solana config set -k*)",
 ]
@@ -1331,6 +1413,7 @@ def option_first(rules):
 
 
 DENY_IRREVERSIBLE_ONCHAIN += option_first(DENY_IRREVERSIBLE_ONCHAIN)
+DENY_DEFAULT_SIGNER += option_first(DENY_DEFAULT_SIGNER)
 
 DENY_SUPPLY_CHAIN = [
     # Publishing is NOT here. It is irreversible (npm unpublish closes after 72h,
@@ -1495,7 +1578,7 @@ DENY = [
     DENY_GIT_DASH_C,
     DENY_GIT_DASH_LOWER_C,
     DENY_UNRECOVERABLE_REMOTE,
-    DENY_IRREVERSIBLE_ONCHAIN,
+    DENY_DEFAULT_SIGNER,
     DENY_SUPPLY_CHAIN,
 ]
 
@@ -1623,6 +1706,12 @@ SB_HOST_CREDENTIALS = [
     "~/.kube/config",
     "~/.pypirc",
     "~/.gem/credentials",
+    "~/.azure",
+    "~/.config/doctl",
+    "~/.config/gcloud",
+    "~/.config/helm",
+    "~/.terraform.d/credentials.tfrc.json",
+    "~/.vault-token",
 ]
 
 SB_BROWSER_STORES = [
@@ -1864,7 +1953,7 @@ def plan(tier):
     high = tier == "high"
 
     # Tier-varying permissions.deny groups, assembled in one place so the order the
-    # generator writes them in is fixed. Four of these are Bash rules, which every other
+    # generator writes them in is fixed. Five of these are Bash rules, which every other
     # Bash deny deliberately is not — see the note on permissions.deny below.
     deny_extra = []
     if high:
@@ -1874,9 +1963,11 @@ def plan(tier):
     if medium_up:
         deny_extra.append(DENY_GH_API)
         deny_extra.append(DENY_GH_HOSTS_READ)
+        deny_extra.append(DENY_CLOUD_CREDENTIALS_READ)
         deny_extra.append(DENY_PROCESS_KILL)
         deny_extra.append(DENY_DOCKER_DESTRUCTIVE)
         deny_extra.append(DENY_BASH_C)
+        deny_extra.append(DENY_IRREVERSIBLE_ONCHAIN)
     if tier == "medium":
         deny_extra.append(DENY_ENV_WRITE)
 
@@ -1893,14 +1984,17 @@ def plan(tier):
         "permissions.ask": [ASK_HIGH] if high else [],
         # Tier-varying deny groups, all of them: DENY_SELF_PROTECTION,
         # DENY_GIT_CONFIG_AND_HOOKS and DENY_ENV_READ at High, DENY_ENV_WRITE at Medium
-        # alone, DENY_GH_API, DENY_GH_HOSTS_READ, DENY_PROCESS_KILL,
-        # DENY_DOCKER_DESTRUCTIVE and DENY_BASH_C at Medium and High, and the four MCP
+        # alone, DENY_GH_API, DENY_GH_HOSTS_READ, DENY_CLOUD_CREDENTIALS_READ,
+        # DENY_PROCESS_KILL, DENY_DOCKER_DESTRUCTIVE, DENY_BASH_C and
+        # DENY_IRREVERSIBLE_ONCHAIN at Medium and High, and the four MCP
         # groups appended after the Off early-return below.
         #
-        # DENY_GH_API, DENY_PROCESS_KILL, DENY_DOCKER_DESTRUCTIVE and DENY_BASH_C are the
-        # four Bash deny groups that vary by tier (process control and container/volume
-        # removal are day-to-day work at Relaxed and SIGTERM is never gated, and a skill's
-        # `bash -c` set-up line — memsearch's recall — has to run at the default tier, so
+        # DENY_GH_API, DENY_PROCESS_KILL, DENY_DOCKER_DESTRUCTIVE, DENY_BASH_C and
+        # DENY_IRREVERSIBLE_ONCHAIN are the
+        # five Bash deny groups that vary by tier (process control and container/volume
+        # removal are day-to-day work at Relaxed and SIGTERM is never gated, a skill's
+        # `bash -c` set-up line — memsearch's recall — has to run at the default tier, and
+        # a burn or a transfer on devnet is the user's own, so
         # the diligent tiers carry them and Relaxed does not). They carry the residual
         # every tier-varying group carries: /firewall subtracts exactly enforced.ruleIds
         # from the one file it owns, so a descent really does lift them, but a generated
@@ -1996,17 +2090,15 @@ def plan(tier):
         lists["sandbox.filesystem.allowRead"] = [["."] + SB_TEMP, SB_TOOLCHAIN_READ]
     lists["sandbox.filesystem.denyRead"] = deny_read
 
-    # TODO(T3): FIREWALL-SPEC.md section 3.2 proposes blocking the model from project
-    # keypairs with permissions.deny Read(**/*-keypair.json) while letting the
-    # subprocess read them through sandbox allowRead(["./target", "./.anchor"]). That
-    # only works if allowRead outranks a Read-deny projected into denyRead, which is
-    # test T3 and is unresolved. Defaulted to the maintainer's plain allow: no keypair
-    # Read-deny at any tier, so `anchor test` cannot break. Bash reads of keypairs are
-    # still denied (DENY_SECRET_READS_VIA_BASH) and still hook-blocked, which is where
-    # the real exposure was — a keypair read into the transcript. If T3 comes back
-    # positive, add the Read denies here at Medium and High only, and note that
-    # `target/deploy/*-keypair.json` is multi-segment so it gets no any-depth
-    # promotion, and that `*-keypair.json` does not match `keypair.json`.
+    # No keypair Read() deny at any tier (FIREWALL-SPEC.md section 3.2, T3 settled). A
+    # Read() deny projects into the sandbox's denyRead, and allowRead cannot carve the
+    # toolchain back out. A sandboxed anchor refused target/deploy/<name>-keypair.json
+    # does not just fail: anchor-cli 1.2.0 writes a fresh keypair over the file before
+    # it fails (keys list, keys sync, build and deploy, reproduced on 2026-12-02), so the
+    # program's address goes with it. The agent's reads are refused above the sandbox
+    # instead: DENY_SECRET_READS_VIA_BASH refuses `cat` of one at every tier, and
+    # safe-ai-skill refuses the Read tool and the commands that print one. A rule like it
+    # that the user wrote is theirs, so keypair_denies() names it and leaves it in place.
 
     return lists, scalars
 
@@ -2392,6 +2484,121 @@ def report(label, entries, cap=8):
         print("      %s ... and %d more" % (label, len(entries) - len(shown)))
 
 
+KEYPAIR_WARNING = (
+    "%s in %s keeps sandboxed commands from reading target/deploy/*-keypair.json. Refused "
+    "that read, anchor build, keys and deploy write a new keypair over the file, so the "
+    "program id changes. No kit tier writes this rule: remove it. The kit still denies `cat` "
+    "of a keypair, and safe-ai-skill the agent's other reads."
+)
+
+
+def glob_re(glob):
+    """A gitignore glob as a regex: `*` and `?` stay in one path segment, `**` crosses them."""
+    out = []
+    i = 0
+    while i < len(glob):
+        if glob.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif glob.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif glob[i] in "*?":
+            out.append("[^/]*" if glob[i] == "*" else "[^/]")
+            i += 1
+        else:
+            out.append(re.escape(glob[i]))
+            i += 1
+    return "".join(out)
+
+
+def read_deny_path(entry, rule, home, source):
+    """The absolute glob behind a Read() rule's path or a sandbox path, as Claude Code's
+    docs resolve each: `//` is absolute, and `/` is too in a sandbox path, but the settings
+    source's own directory in a rule. A relative rule is read from the working directory,
+    at any depth when it is a bare name or one directory and `/**`; a relative sandbox path
+    from the source's directory."""
+    if entry == "~" or entry.startswith("~/"):
+        path = home + entry[1:]
+    elif entry.startswith("//") or (entry.startswith("/") and not rule):
+        path = "/" + entry.lstrip("/")
+    elif entry.startswith("/"):
+        path = source + entry
+    else:
+        entry = entry[2:] if entry.startswith("./") else entry
+        if not rule:
+            path = os.path.join(source, "" if entry == "." else entry)
+        elif re.match(r"^[^/]+(/(\*\*)?)?$", entry):
+            path = TARGET + "/**/" + entry
+        else:
+            path = os.path.join(TARGET, entry)
+    # `dir`, `dir/` and `dir/**` all cover everything in dir.
+    return re.sub(r"(/\*\*)?/*$", "", path) or "/"
+
+
+def keypair_denies(project):
+    """[(entry, file)] for each read deny the sandbox enforces on the project's program
+    keypairs, target/deploy/<name>-keypair.json. No tier writes one (see the end of
+    plan()), so each is the user's own, and is named rather than removed."""
+    home = os.path.expanduser("~")
+    user_dir = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(home, ".claude")
+
+    def quiet(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def section(data, *keys):
+        for key in keys:
+            data = data.get(key) if isinstance(data, dict) else None
+        return data
+
+    def strings(value):
+        return [e for e in value if isinstance(e, str)] if isinstance(value, list) else []
+
+    local = CONFIG + "/settings.local.json"
+    sources = [(local, quiet(os.path.join(TARGET, local)), TARGET), (SETTINGS_REL, project, TARGET)]
+    user = os.path.join(user_dir, "settings.json")
+    if os.path.realpath(user) != os.path.realpath(SETTINGS):
+        sources.append(("~/.claude/settings.json", quiet(user), user_dir))
+
+    # Highest-precedence source first. With the sandbox off, a deny reaches no process.
+    states = [section(data, "sandbox", "enabled") for _, data, _ in sources]
+    if not next((s for s in states if s is not None), False):
+        return []
+
+    deploy = os.path.join(TARGET, "target", "deploy")
+    try:
+        names = [n for n in os.listdir(deploy) if n.endswith("-keypair.json")]
+    except OSError:
+        names = []
+    keypairs = [os.path.join(deploy, n) for n in ["program-keypair.json"] + names]
+
+    opened = [read_deny_path(e, False, home, base) for _, data, base in sources
+              for e in strings(section(data, "sandbox", "filesystem", "allowRead"))]
+    found = []
+    for name, data, base in sources:
+        denies = [(r, read_deny_path(r[5:-1], True, home, base))
+                  for r in strings(section(data, "permissions", "deny"))
+                  if r.startswith("Read(") and r.endswith(")") and not r.startswith("Read(!")]
+        denies += [(e, read_deny_path(e, False, home, base))
+                   for e in strings(section(data, "sandbox", "filesystem", "denyRead"))]
+        for entry, path in denies:
+            covers = re.compile(glob_re(path.rstrip("/")) + r"(?:/.*)?\Z")
+            hit = [k for k in keypairs if covers.match(k)]
+            # The narrower path wins: an allowRead under a denied directory re-opens what it
+            # covers. A wildcard deny holds inside a wider allow.
+            if not re.search(r"[*?]", path):
+                under = [a for a in opened if a.startswith(path.rstrip("/") + "/")]
+                hit = [k for k in hit if not any(k.startswith(a + "/") or k == a for a in under)]
+            if hit:
+                found.append((entry, name))
+    return found
+
+
 # ---------------------------------------------------------------- main
 
 settings = load(SETTINGS)
@@ -2406,7 +2613,7 @@ if security is None:
 if not isinstance(security, dict):
     die("%s does not contain a JSON object" % SECURITY_REL)
 
-declared = security.get("tier")
+declared = kit_tier(security)
 if not declared:
     # /firewall's fallback path writes declared.tier; honor it as an input alias and
     # normalize it back into the canonical top-level `tier` on write.
@@ -2414,6 +2621,7 @@ if not declared:
     if isinstance(nested, dict):
         declared = nested.get("tier")
 enforced_before = security.get("enforced") if isinstance(security.get("enforced"), dict) else {}
+enforced_tier = kit_tier(enforced_before)
 
 if MODE == "show":
     live = set()
@@ -2423,18 +2631,20 @@ if MODE == "show":
             live.update(e for e in (node.get(last) or []) if isinstance(e, str))
     recorded = set(enforced_before.get("ruleIds") or [])
     print("declared tier : %s" % (declared or "none (defaults to relaxed)"))
-    print("enforced tier : %s" % (enforced_before.get("tier") or "none — never applied"))
+    print("enforced tier : %s" % (enforced_tier or "none — never applied"))
     print("rule set      : v%s" % (enforced_before.get("ruleSetVersion") or "-"))
     print("target        : %s" % (enforced_before.get("target") or SETTINGS_REL))
     print("recorded      : %d rules" % len(recorded))
     print("absent        : %d recorded rules missing from %s" % (len(recorded - live), SETTINGS_REL))
-    if declared and enforced_before.get("tier") and declared != enforced_before.get("tier"):
+    if declared and enforced_tier and declared != enforced_tier:
         print("drift         : declared '%s' has not been applied; run: firewall.sh apply" % declared)
     if recorded - live:
         print("drift         : settings.json lost rules the last apply wrote; re-apply")
-    if "maintainer" in (declared, enforced_before.get("tier")):
+    if "maintainer" in (declared, enforced_tier):
         print("WARNING       : maintainer tier — guard hooks editable and `claude mcp add` "
               "allowed. Only for working on the kit itself; never commit it as the default.")
+    for found in keypair_denies(settings):
+        print("WARNING       : " + KEYPAIR_WARNING % found)
     raise SystemExit(0)
 
 tier = TIER_ARG or declared or "relaxed"
@@ -2502,7 +2712,7 @@ def removable(path, entry):
 
 
 print("firewall: %s -> %s%s" % (
-    enforced_before.get("tier") or "unapplied", tier, " (dry run)" if DRY else ""))
+    enforced_tier or "unapplied", tier, " (dry run)" if DRY else ""))
 
 rule_ids = []
 seen_ids = set()
@@ -2578,16 +2788,16 @@ digest = hashlib.sha256(
     json.dumps(fingerprint, sort_keys=True, separators=(",", ":")).encode("utf-8")
 ).hexdigest()
 
-security["tier"] = tier
+security = with_tier(security, tier)
 security.pop("declared", None)
-security["enforced"] = {
+security["enforced"] = with_tier({
     "tier": tier,
     "ruleSetVersion": RULE_SET_VERSION,
     "target": SETTINGS_REL,
     "sha256": digest,
     "ruleIds": rule_ids,
     "ruleIdsScope": RULEIDS_SCOPE,
-}
+}, tier)
 
 settings_text = dump(settings)
 security_text = dump(security)
@@ -2605,6 +2815,8 @@ if (first_apply and foreign_kept) or reclaimed:
           "which the generator never touches." % CONFIG)
 if not changed:
     print("  already in sync — no rule changes")
+for found in keypair_denies(settings):
+    print("  WARNING: " + KEYPAIR_WARNING % found)
 
 if DRY:
     print("  dry run: %s and %s were not written" % (SETTINGS_REL, SECURITY_REL))

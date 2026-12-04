@@ -228,6 +228,59 @@ assert_eq "no" "$(printf '%s' "$FW_OUT" | grep -q 'firewall rule set v' && echo 
 assert_eq "maintainer" "$(fw_tier)" "/update leaves the declared tier for the user to change"
 assert_eq "no" "$(grep -q '"git submodule \*"' "$FW_SETTINGS" && echo yes || echo no)" \
   "/update writes no maintainer rule into settings.json"
+# firewall.sh now writes it as tier relaxed plus "maintainer": true, which safe-ai-skill
+# can read. /update reads that form as the maintainer tier too.
+python3 -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+d["tier"] = "relaxed"
+d["maintainer"] = True
+json.dump(d, open(sys.argv[1], "w"), indent=2)' "$FW_SECURITY"
+FW_OUT="$(fw_update)"
+assert_contains "$FW_OUT" "declares the maintainer tier" "a maintainer marker beside tier relaxed is reported by /update"
+assert_eq "no" "$(printf '%s' "$FW_OUT" | grep -q 'firewall rule set v' && echo yes || echo no)" \
+  "...and the tier is not re-applied"
+python3 -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+d.pop("maintainer", None)
+json.dump(d, open(sys.argv[1], "w"), indent=2)' "$FW_SECURITY"
+
+# A read deny over the program keypairs makes a sandboxed anchor overwrite them. No tier
+# ever wrote one, so /update names the user's rule and leaves it where it is.
+echo "[a user's read deny over the program keypairs is named and kept]"
+KP_HOME="$FW_DIR/kp-home"; mkdir -p "$KP_HOME"
+kp_update() {  # /update with no user-scope settings.json, so only the project decides
+  (cd "$FW_DIR" && env -u CLAUDE_CONFIG_DIR HOME="$KP_HOME" SOLANA_AI_KIT_LOCAL_SRC="$REPO_ROOT" \
+    bash .claude/bin/update.sh 2>&1) || true
+}
+assert_eq "no" "$(kp_update | grep -q 'keypair\.json' && echo yes || echo no)" \
+  "control: with the kit's own rules only, /update says nothing about keypairs"
+python3 -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+d["permissions"]["deny"].insert(0, "Read(**/100%s\\x-keypair.json)")
+d["permissions"]["deny"].insert(0, "Read(**/*-keypair.json)")
+json.dump(d, open(sys.argv[1], "w"), indent=2)' "$FW_SETTINGS"
+FW_OUT="$(kp_update)"
+assert_contains "$FW_OUT" "[notice] Read(**/*-keypair.json) in .claude/settings.json keeps sandboxed commands from reading target/deploy/*-keypair.json" \
+  "/update names the rule, its file and what it does"
+assert_eq "1" "$(printf '%s\n' "$FW_OUT" | grep -c 'keeps sandboxed commands from reading')" \
+  "...once, and not for a rule that covers no program keypair"
+assert_eq "yes" "$(python3 -c 'import json, sys
+print("yes" if "Read(**/*-keypair.json)" in json.load(open(sys.argv[1]))["permissions"]["deny"] else "no")' "$FW_SETTINGS")" \
+  "...and leaves the rule in settings.json"
+# The rule text goes through printf as its format: a percent or a backslash prints as is.
+mkdir -p "$FW_DIR/target/deploy"
+touch "$FW_DIR/target/deploy/100%s_x-keypair.json"
+python3 -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+d["permissions"]["deny"] = ["Read(target/deploy/100%s_*)"] + [r for r in d["permissions"]["deny"] if "keypair" not in r or r.startswith("Bash(")]
+json.dump(d, open(sys.argv[1], "w"), indent=2)' "$FW_SETTINGS"
+assert_contains "$(kp_update)" "[notice] Read(target/deploy/100%s_*) in .claude/settings.json" \
+  "a percent in the rule prints as written"
+python3 -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+d["permissions"]["deny"] = [r for r in d["permissions"]["deny"] if not r.startswith("Read(target/")]
+json.dump(d, open(sys.argv[1], "w"), indent=2)' "$FW_SETTINGS"
+rm -rf "$FW_DIR/target"
 
 # #308: the same file on one line (json.dump's default). A line match read the last
 # "tier" on it, enforced.tier, and glued every digit on the line into the rule set, so

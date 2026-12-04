@@ -479,7 +479,9 @@ elif ! python3 -c "import json; json.load(open('.claude/security.json'))" 2>/dev
   check ".claude/security.json is valid JSON" 1
 else
   check ".claude/security.json is valid JSON" 0
-  fw_tier="$(python3 -c "import json; print(json.load(open('.claude/security.json')).get('tier', ''))" 2>/dev/null)"
+  # firewall.sh writes the maintainer tier as relaxed plus "maintainer": true, the form
+  # safe-ai-skill can read; an older apply wrote "tier": "maintainer".
+  fw_tier="$(python3 -c "import json; d = json.load(open('.claude/security.json')); print('maintainer' if d.get('maintainer') is True else d.get('tier', ''))" 2>/dev/null)"
   case "$fw_tier" in
     off|relaxed|medium|high) check "security.json tier is one of off|relaxed|medium|high ($fw_tier)" 0 ;;
     maintainer)
@@ -498,8 +500,9 @@ live = json.load(open(".claude/settings.json"))
 excl = (live.get("sandbox") or {}).get("excludedCommands") or []
 deny = (live.get("permissions") or {}).get("deny") or []
 bad = []
-if (sec.get("enforced") or {}).get("tier") == "maintainer":
-    bad.append("enforced.tier is maintainer")
+enf = sec.get("enforced") or {}
+if enf.get("tier") == "maintainer" or enf.get("maintainer") is True:
+    bad.append("enforced records the maintainer tier")
 if "git submodule *" in excl:
     bad.append("settings.json excludes git submodule from the sandbox")
 if "Edit(/.claude/hooks/**)" not in deny:
@@ -688,7 +691,7 @@ if [ -f .claude/bin/firewall.sh ] && [ -f .claude/security.json ]; then
       # declared tier. A rule added to it by hand looks right in the diff and passes
       # every check above, yet reaches no user: install.sh copies this file, so the
       # first apply adopts the rule into enforced.ruleIds and the next one deletes it.
-      fw_tier="$(python3 -c "import json; print(json.load(open('.claude/security.json')).get('tier') or 'relaxed')" 2>/dev/null || echo relaxed)"
+      fw_tier="$(python3 -c "import json; d = json.load(open('.claude/security.json')); print('maintainer' if d.get('maintainer') is True else (d.get('tier') or 'relaxed'))" 2>/dev/null || echo relaxed)"
       if fw_run "$fw_tier" && cmp -s "$fw_tmp/.claude/settings.json" .claude/settings.json; then
         check "settings.json is what firewall.sh generates for the declared tier ($fw_tier)" 0
       else
