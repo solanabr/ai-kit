@@ -125,7 +125,7 @@ print(' '.join(p for p in d if p.split('@')[0] in ('rust-analyzer-lsp', 'typescr
 assert_eq "" "$LSP_ON" "no LSP plugins force-enabled (per-user opt-in)"
 assert_eq "__MISSING__" "$(json_get '["enableAllProjectMcpServers"]')" "no enableAllProjectMcpServers (keep the MCP approval prompt)"
 assert_eq "__MISSING__" "$(json_get '["defaultMode"]')" "no top-level defaultMode (not a setting; permissions.defaultMode is)"
-assert_eq '{"commit": "", "pr": ""}' "$(json_get '["attribution"]')" "attribution hides the commit trailer and PR text"
+assert_eq '{"commit": "", "pr": "", "sessionUrl": false}' "$(json_get '["attribution"]')" "attribution hides the commit trailer, the PR text and the session link"
 
 # --- Permissions ---
 echo "[permissions]"
@@ -157,6 +157,15 @@ assert_rule() {
 # list and add: prune, select and uninstalled still ask.
 assert_rule allow "Bash(bash .claude/bin/skills.sh list)" yes "permissions.allow has skills.sh list"
 assert_rule allow "Bash(bash .claude/bin/skills.sh add *)" yes "permissions.allow has skills.sh add"
+# Claude Code v2.1.317 narrowed a file tool's `(*)` allow rule to the working directories,
+# where earlier versions read it as the bare name, and warns about each at session start.
+# Rule set 16 spells them so they mean the same on every version.
+for rule in "Read(*)" "Edit(*)" "Write(*)" "Glob(*)" "Grep(*)" "NotebookEdit(*)"; do
+  assert_rule allow "$rule" no "permissions.allow has no $rule, whose reach depends on the version"
+done
+for rule in Read Glob Grep "Edit(/**)"; do
+  assert_rule allow "$rule" yes "permissions.allow has $rule"
+done
 SKILLS_ALLOW="$(python3 -c "
 import fnmatch, json
 allow = [r[5:-1] for r in json.load(open('$SETTINGS'))['permissions']['allow'] if r.startswith('Bash(')]
