@@ -254,6 +254,8 @@ kp_update() {  # /update with no user-scope settings.json, so only the project d
 }
 assert_eq "no" "$(kp_update | grep -q 'keypair\.json' && echo yes || echo no)" \
   "control: with the kit's own rules only, /update says nothing about keypairs"
+# The warning is about the sandbox, which Relaxed leaves to the user (rule set 17): turn it on.
+printf '{"sandbox": {"enabled": true}}\n' > "$FW_DIR/.claude/settings.local.json"
 python3 -c 'import json, sys
 d = json.load(open(sys.argv[1]))
 d["permissions"]["deny"].insert(0, "Read(**/100%s\\x-keypair.json)")
@@ -281,6 +283,7 @@ d = json.load(open(sys.argv[1]))
 d["permissions"]["deny"] = [r for r in d["permissions"]["deny"] if not r.startswith("Read(target/")]
 json.dump(d, open(sys.argv[1], "w"), indent=2)' "$FW_SETTINGS"
 rm -rf "$FW_DIR/target"
+rm -f "$FW_DIR/.claude/settings.local.json"
 
 # #308: the same file on one line (json.dump's default). A line match read the last
 # "tier" on it, enforced.tier, and glued every digit on the line into the rule set, so
@@ -310,6 +313,62 @@ FW_OUT="$(fw_update)"
 assert_contains "$FW_OUT" "firewall rule set v1 -> v" "one line: the catch-up reads enforced.ruleSetVersion 1"
 assert_contains "$FW_OUT" "(high re-applied)" "one line: the catch-up re-applies the top-level tier, not the record"
 assert_eq "high" "$(fw_tier)" "one line: the declared high tier survives the catch-up"
+
+# (6) Rule set 17: Relaxed turns the sandbox on no more. An install at Relaxed carries the
+# kit's `sandbox.enabled: true` from whichever release made it, and /update's re-apply has
+# to take it out: from the last two releases' own files, and from the state rule set 16
+# left, which is the committed file with the switch back on. A user's own switch in
+# settings.local.json is theirs, and stays.
+echo "[an install at Relaxed loses the kit's sandbox switch on /update]"
+fw_switch() {
+  python3 -c "
+import json, sys
+sb = json.load(open(sys.argv[1])).get('sandbox') or {}
+print(json.dumps(sb['enabled']) if 'enabled' in sb else 'absent')" "$FW_SETTINGS" 2>/dev/null
+}
+fw_record() {
+  python3 -c "
+import json, sys
+d = json.load(open(sys.argv[1])); e = d.get('enforced') or {}
+print(d.get('tier'), e.get('ruleSetVersion'))" "$FW_SECURITY" 2>/dev/null
+}
+for from in v2.2.0 v2.4.0 rule-set-16; do
+  if [ "$from" = rule-set-16 ]; then
+    cp "$REPO_ROOT/.claude/settings.json" "$FW_SETTINGS"
+    cp "$REPO_ROOT/.claude/security.json" "$FW_SECURITY"
+    python3 -c 'import json, sys
+s = json.load(open(sys.argv[1])); s.setdefault("sandbox", {})["enabled"] = True
+json.dump(s, open(sys.argv[1], "w"), indent=2)
+d = json.load(open(sys.argv[2])); d["enforced"]["ruleSetVersion"] = 16
+json.dump(d, open(sys.argv[2], "w"), indent=2)' "$FW_SETTINGS" "$FW_SECURITY"
+  else
+    if ! git -C "$REPO_ROOT" show "$from:.claude/settings.json" > "$FW_SETTINGS" 2>/dev/null; then
+      fetch_tag "$from" || true
+      if ! git -C "$REPO_ROOT" show "$from:.claude/settings.json" > "$FW_SETTINGS" 2>/dev/null; then
+        echo "  SKIP: the upgrade from $from needs the $from tag (shallow clone and no network)"
+        continue
+      fi
+    fi
+    git -C "$REPO_ROOT" show "$from:.claude/security.json" > "$FW_SECURITY"
+  fi
+  HAVE="$(fw_record)"
+  assert_eq "relaxed true" "${HAVE% *} $(fw_switch)" "$from: control: an install at Relaxed with the kit's sandbox switch on"
+  printf '{"sandbox": {"enabled": true}}\n' > "$FW_DIR/.claude/settings.local.json"
+  FW_OUT="$(fw_update)"
+  assert_contains "$FW_OUT" "firewall rule set v${HAVE#* } -> v$FW_RS (relaxed re-applied)" "$from: /update re-applies Relaxed"
+  assert_eq "relaxed $FW_RS" "$(fw_record)" "$from: security.json records Relaxed at rule set $FW_RS"
+  assert_eq "absent" "$(fw_switch)" "$from: settings.json no longer turns the sandbox on"
+  assert_eq "ok" "$(python3 -c "
+import json, sys
+sb = json.load(open(sys.argv[1])).get('sandbox') or {}
+fs, net = sb.get('filesystem') or {}, sb.get('network') or {}
+gone = [k for k, v in (('excludedCommands', sb.get('excludedCommands')), ('deniedDomains', net.get('deniedDomains')),
+                       ('denyRead', fs.get('denyRead')), ('denyWrite', fs.get('denyWrite')), ('allowWrite', fs.get('allowWrite'))) if not v]
+print(' '.join(gone) or 'ok')" "$FW_SETTINGS" 2>/dev/null)" "$from: the sandbox lists stay, for a user who turns it on"
+  assert_eq '{"sandbox": {"enabled": true}}' "$(cat "$FW_DIR/.claude/settings.local.json")" \
+    "$from: the user's own switch in settings.local.json is left as it was"
+  rm -f "$FW_DIR/.claude/settings.local.json"
+done
 rm -f "$FW_SETTINGS" "$FW_SECURITY"
 fi  # FW_TAG_OK
 

@@ -437,7 +437,7 @@ echo ""
 # dead; update.sh strips them from older installs.
 echo "[Settings]"
 # A bare `Bash` or `Bash(*)` entry in permissions.ask is silently voided for any command
-# that runs sandboxed, and the kit ships the sandbox on — so such a rule reads as a gate
+# that runs sandboxed, and the kit turns the sandbox on from Medium and a user may at Relaxed — so such a rule reads as a gate
 # and is not one. A content-scoped ask like Bash(git push *) does fire, in default and in
 # bypass mode, so the problem is the bare form specifically, not `ask` itself.
 bare_ask="$(python3 -c 'import json

@@ -14,9 +14,9 @@
 
   "enforced": {
     "tier": "relaxed",
-    "ruleSetVersion": 16,
+    "ruleSetVersion": 17,
     "target": ".claude/settings.json",
-    "sha256": "be45a34614212288131f6c33c9d299bb742b04597d2bc0a8eb1f5a2627fba832",
+    "sha256": "d4890173fe8403dd9444657f76e9ff6fee01a08ad9d1ff90f17d24afd46a48ed",
     "ruleIds": [
       "Bash(anchor *)",
       "Bash(cargo build*)",
