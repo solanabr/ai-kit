@@ -354,6 +354,54 @@ for t in off relaxed medium; do
     "$t omits blockReadsOutsideWorkingDirectories entirely (absent, not false)"
 done
 
+# ── the sandbox switch: on from Medium, off at Off, and Relaxed's own (rule set 17) ──
+# Relaxed leaves sandbox.enabled out. Not `false`, for the reason the read fence above is
+# absent rather than false: a project value outranks the user's, so a `false` here would
+# turn off a sandbox the user turned on in ~/.claude/settings.json. Relaxed's lists stay,
+# because they are what a user who turns the sandbox on gets.
+echo "[the sandbox switch by tier]"
+sandbox_switch() {
+  python3 -c "
+import json, sys
+sb = json.load(open(sys.argv[1])).get('sandbox') or {}
+print(json.dumps(sb['enabled']) if 'enabled' in sb else 'absent')" "$WORK/gen.$1.json" 2>/dev/null
+}
+assert_eq "false" "$(sandbox_switch off)" "off writes sandbox.enabled: false"
+assert_eq "absent" "$(sandbox_switch relaxed)" "relaxed leaves sandbox.enabled out (absent, not false)"
+assert_eq "true" "$(sandbox_switch medium)" "medium turns the sandbox on"
+assert_eq "true" "$(sandbox_switch high)" "high turns the sandbox on"
+assert_eq "true" "$(tier_prop relaxed "d['sandbox']['network']['allowLocalBinding']")" \
+  "relaxed keeps allowLocalBinding for a user who turns the sandbox on"
+assert_eq "ok" "$(python3 -c "
+import json, sys
+r = json.load(open(sys.argv[1]))['sandbox']
+m = json.load(open(sys.argv[2]))['sandbox']
+need = (('excludedCommands',), ('network', 'deniedDomains'), ('filesystem', 'denyRead'),
+        ('filesystem', 'denyWrite'), ('filesystem', 'allowWrite'))
+def get(d, path):
+    for k in path:
+        d = (d or {}).get(k)
+    return d or []
+print(' '.join('.'.join(p) for p in need if not get(r, p)) or 'ok')" "$WORK/gen.relaxed.json" "$WORK/gen.medium.json" 2>/dev/null)" \
+  "relaxed keeps its sandbox lists: excludedCommands, deniedDomains, denyRead, denyWrite, allowWrite"
+# The record a Relaxed install got from rule set 16 or earlier carries enabled: true; the
+# re-apply /update runs takes it out, and a user's own switch in settings.local.json is
+# never the generator's to touch.
+python3 -c 'import json, sys
+d = json.load(open(sys.argv[1])); d["sandbox"]["enabled"] = True
+json.dump(d, open(sys.argv[1], "w"), indent=2)' "$WORK/proj/.claude/settings.json"
+printf '{"sandbox": {"enabled": true}}\n' > "$WORK/proj/.claude/settings.local.json"
+fw relaxed
+assert_eq "absent" "$(python3 -c "
+import json
+sb = json.load(open('$WORK/proj/.claude/settings.json')).get('sandbox') or {}
+print(json.dumps(sb['enabled']) if 'enabled' in sb else 'absent')" 2>/dev/null)" \
+  "a relaxed apply over a settings.json that turns the sandbox on takes the switch out"
+assert_eq '{"sandbox": {"enabled": true}}' "$(cat "$WORK/proj/.claude/settings.local.json")" \
+  "the user's own sandbox switch in settings.local.json is left as it was"
+rm -f "$WORK/proj/.claude/settings.local.json"
+fw relaxed
+
 # ── a symlinked settings.json is refused, never written through ─────────────
 echo "[symlinked settings.json]"
 mkdir -p "$WORK/link/.claude/bin"
@@ -1857,11 +1905,17 @@ kp_fw() {
   (cd "$WORK/proj" && env -u CLAUDE_CONFIG_DIR HOME="$KPH" bash .claude/bin/firewall.sh "$@" 2>&1) || true
 }
 # kp <where> <permissions|sandbox> <entry> [tier] -> show's keypair warning, or "none".
-# <where> is the file that holds the entry: project, local or user.
+# <where> is the file that holds the entry: project, local or user. Relaxed leaves the
+# sandbox to the user (rule set 17), so at Relaxed the user's switch is turned on in
+# settings.local.json first, unless KP_NO_SWITCH is set: with the sandbox off a rule
+# reaches no process, and there is nothing to warn about.
 kp() {
   cp "$WORK/kp-base.json" "$WORK/proj/.claude/settings.json"
   rm -f "$WORK/proj/.claude/settings.local.json" "$KPH/.claude/settings.json"
   kp_fw apply "${4:-relaxed}" > /dev/null
+  if [ "${4:-relaxed}" = relaxed ] && [ -z "${KP_NO_SWITCH:-}" ]; then
+    printf '{"sandbox": {"enabled": true}}\n' > "$WORK/proj/.claude/settings.local.json"
+  fi
   python3 "$WORK/kp_add.py" "$1" "$2" "$3" "$WORK/proj" "$KPH"
   kp_fw show | grep 'keypair\.json' || echo none
 }
@@ -1904,6 +1958,8 @@ assert_contains "$(kp local permissions 'Read(**/*-keypair.json)')" " in .claude
 assert_contains "$(kp user permissions 'Read(**/*-keypair.json)')" " in ~/.claude/settings.json" "...and the user's"
 assert_eq "none" "$(kp project permissions 'Read(**/*-keypair.json)' off)" \
   "with the sandbox off the rule reaches no process, so show says nothing"
+assert_eq "none" "$(KP_NO_SWITCH=1 kp project permissions 'Read(**/*-keypair.json)')" \
+  "...nor at Relaxed, which leaves the sandbox off unless the user turns it on"
 assert_contains "$(kp project permissions 'Read(**/*-keypair.json)' high)" "Read(**/*-keypair.json) in " \
   "High, whose own ~/ fence re-opens the project: the user's rule is still named"
 assert_eq "none" "$(kp project sandbox '~/.config/solana' high)" "...and the fence itself is not"

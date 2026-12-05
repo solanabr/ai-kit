@@ -232,7 +232,13 @@ SECURITY = os.path.join(TARGET, SECURITY_REL)
 #           folder: on Linux and WSL2 the sandbox puts /dev/null over a closed file that does
 #           not exist where its folder is open, and no cargo command starts with one in
 #           place of config.toml.
-RULE_SET_VERSION = 16
+#   16 -> 17: Relaxed turns the sandbox on no more. `sandbox.enabled` is true at Medium and
+#           High, false at Off as before, and absent at Relaxed, where it is the user's
+#           switch: `/sandbox`, settings.local.json or ~/.claude/settings.json. Absent and
+#           not false, like the read fence: a project value outranks the user's. Relaxed's
+#           sandbox lists and allowLocalBinding stay, because they are what a user who turns
+#           it on gets. /update's re-apply takes the switch out of an install at Relaxed.
+RULE_SET_VERSION = 17
 # enforced.ruleIdsScope: this record lists the generated block and nothing else. Records
 # without it predate #165, when a first apply recorded the user's own rules as well.
 RULEIDS_SCOPE = "generated"
@@ -2043,7 +2049,11 @@ def plan(tier):
     }
 
     scalars = {
-        "sandbox.enabled": not off,
+        # On from Medium, off at Off, and ABSENT at Relaxed (rule set 17): there the sandbox
+        # is the user's to turn on, and a project `false` would outrank their `true`, for
+        # the reason given under blockReadsOutsideWorkingDirectories below. The sandbox
+        # lists are still written at Relaxed, for a user who does.
+        "sandbox.enabled": False if off else (True if medium_up else None),
         "sandbox.network.allowLocalBinding": None if off else True,
         # High only, and ABSENT everywhere else. Never `false`: the two scalars take
         # the highest-precedence source and project settings outrank user settings, so

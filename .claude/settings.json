@@ -1,6 +1,5 @@
 {
   "sandbox": {
-    "enabled": true,
     "excludedCommands": [
       "surfpool *",
       "anchor test*",

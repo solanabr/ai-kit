@@ -73,7 +73,10 @@ done
 
 # --- Sandbox ---
 echo "[sandbox]"
-assert_eq "true" "$(json_get '["sandbox"]["enabled"]')" "sandbox.enabled == true"
+# The committed file is Relaxed, which turns the sandbox on no more (rule set 17): it is on
+# from Medium. The key is absent, not false, so a user who turns it on keeps it, and the
+# lists below are what they get then.
+assert_eq "__MISSING__" "$(json_get '["sandbox"]["enabled"]')" "sandbox.enabled is absent at the committed Relaxed tier"
 
 # Check denyWrite contains critical paths
 DENY_WRITE="$(json_get '["sandbox"]["filesystem"]["denyWrite"]')"

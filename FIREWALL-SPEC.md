@@ -125,7 +125,7 @@ The last of that family is a string another program runs as shell code, which th
 
 | | Off | Relaxed (default) | Medium | High |
 |---|---|---|---|---|
-| `sandbox.enabled` | false | true | true | true |
+| `sandbox.enabled` | false | absent: the user's switch (rule set 17) | true | true |
 | `blockReadsOutsideWorkingDirectories` | absent | absent | absent | **true** |
 | `sandbox.filesystem.denyRead` | — | never-allowed set only | + Solana config `*.json`, transcript `*.jsonl`, host creds | `["~/"]` + toolchain `allowRead` |
 | Project `.env` | — | read+write | read; **write deny** (see §3.1) | read deny, which the Edit and Write tools obey too; a shell append still writes |
