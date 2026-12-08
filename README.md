@@ -217,7 +217,7 @@ Every pack, with its caveats (which ones move funds, need a key or send telemetr
 
 ### Security firewall: safe-ai-skill
 
-[safe-ai-skill](https://github.com/solanabr/safe-ai-skill) is the kit's firewall, a Claude Code plugin installed with it. The kit turns its Solana rules on with `solana: on` in the project's `.safe-ai-skill/policy.yaml`. Its hooks:
+[safe-ai-skill](https://github.com/solanabr/safe-ai-skill) is the kit's firewall, a Claude Code plugin installed with it. The kit sets it up through its own settings, in the project's `.safe-ai-skill/policy.yaml`: `solana: on` turns its Solana rules on, and `tier:` is the firewall tier `/firewall` writes. Its hooks:
 
 - gate mainnet, value-moving and authority actions, in shell commands and in MCP tools such as Helius transfers, and hold transfers to spend caps;
 - block reads of keypairs, credential stores and shell history, and gate git, `gh`, publishing and data leaving the machine;
@@ -238,7 +238,7 @@ One tier is in force per project; **Relaxed** is the default, and the right choi
 | **High** | A repo you distrust, or a machine with production credentials | Everything outside the working directory and toolchain, and `.env` | Through safe-ai-skill: mainnet writes, force push and merging a pull request denied, and every test-cluster write asks. The kit adds denies on the file tools' writes to `.git/config` and `.git/hooks` |
 | **Maintainer** | This kit's own repository, nothing else | As Relaxed | As Relaxed, through safe-ai-skill, with the kit's hook scripts and its safe-ai-skill policy editable |
 
-High locks your `.claude/settings.json`, `.claude/security.json` and `.mcp.json`; below High they are your own configuration. The kit's hook scripts are locked at every tier, and its safe-ai-skill policy from Relaxed up. Each tier in detail, and what no tier protects against: [docs/firewall.md](docs/firewall.md#the-tiers-in-detail).
+High locks your `.claude/settings.json` and `.mcp.json`; below High they are your own configuration. The kit's hook scripts are locked at every tier, and its tier file (`.claude/security.json`) and its safe-ai-skill policy from Relaxed up. Each tier in detail, and what no tier protects against: [docs/firewall.md](docs/firewall.md#the-tiers-in-detail).
 
 ## Other ways to install
 

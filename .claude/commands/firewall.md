@@ -5,9 +5,9 @@ disable-model-invocation: true
 
 Show or change the agentic firewall tier. `off`, `relaxed` (default), `medium`, `high`.
 
-safe-ai-skill is the firewall: its hooks gate every command, file and MCP call, and it writes Claude Code's sandbox into `.claude/settings.local.json`. The kit's tier, in `.claude/security.json`, is a floor it raises its own tier to for this project. The kit itself writes only its allow list and a few denies into `.claude/settings.json`. Every gate, tier by tier, is in the kit's `docs/firewall.md`.
+safe-ai-skill is the firewall: its hooks gate every command, file and MCP call, and it writes Claude Code's sandbox into `.claude/settings.local.json`. The kit's tier is recorded in `.claude/security.json`, and `firewall.sh apply` writes it into safe-ai-skill's own setting, the `tier:` line of `.safe-ai-skill/policy.yaml`, a floor safe-ai-skill raises its own tier to for this project. safe-ai-skill reads no kit file. The kit itself writes only its allow list and a few denies into `.claude/settings.json`. Every gate, tier by tier, is in the kit's `docs/firewall.md`.
 
-**When a switch takes effect.** safe-ai-skill follows a raise as soon as `security.json` changes, its sandbox block included. The kit's own permission rules are read once, at session start, so they change in the next session. Say this when you report a switch.
+**When a switch takes effect.** safe-ai-skill follows a raise as soon as the apply writes the policy, its sandbox block included; it lowers its sandbox block only once the user confirms with the code it shows. The kit's own permission rules are read once, at session start, so they change in the next session. Say this when you report a switch.
 
 ## Show — bare `/firewall`
 
@@ -19,7 +19,7 @@ Report the declared tier, the enforced tier, whether they agree, the recorded ru
 
 ## Switch — `/firewall <tier>`
 
-1. `bash .claude/bin/firewall.sh apply <tier>` — it records the tier in `.claude/security.json` and replaces the kit's generated `permissions` block in `.claude/settings.json`. Write neither file yourself: safe-ai-skill asks before a write that changes the project's tier, and at `high` the settings files are locked.
+1. `bash .claude/bin/firewall.sh apply <tier>` — it records the tier in `.claude/security.json`, writes it into the `tier:` line of `.safe-ai-skill/policy.yaml`, and replaces the kit's generated `permissions` block in `.claude/settings.json`. Write none of these files yourself: the kit refuses edits of `security.json` and `.safe-ai-skill/`, safe-ai-skill asks before a write that lowers the project's tier, and at `high` the settings files are locked.
 2. Report the script's change list and any `note:` or `WARNING:` lines, and say when each half takes effect (above).
 
 ## Guardrails

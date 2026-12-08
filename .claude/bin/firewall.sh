@@ -44,12 +44,15 @@ set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-Usage: firewall.sh <show|apply> [off|relaxed|medium|high|maintainer] [--dry-run]
+Usage: firewall.sh <show|apply|policy> [off|relaxed|medium|high|maintainer] [--dry-run]
 
   show    Report the declared tier, the enforced tier and any drift.
-  apply   Regenerate the kit-owned permissions block for a tier, and record the tier
-          safe-ai-skill reads.
+  apply   Regenerate the kit-owned permissions block for a tier, record it in
+          .claude/security.json, and write it into safe-ai-skill's own setting, the
+          tier: line of .safe-ai-skill/policy.yaml.
           With no tier, applies the tier declared in .claude/security.json.
+  policy  Write the declared tier into .safe-ai-skill/policy.yaml only (/update and
+          install.sh run it).
 
   maintainer  Relaxed minus the denies that stop work on the kit itself. Only for a
               checkout of the solana-ai-kit repository; refused anywhere else.
@@ -70,7 +73,7 @@ DRY_RUN=false
 
 for arg in "$@"; do
   case "$arg" in
-    show|apply|set)            [ -n "$MODE" ] || MODE="$arg" ;;
+    show|apply|set|policy)     [ -n "$MODE" ] || MODE="$arg" ;;
     off|relaxed|medium|high|maintainer) TIER="$arg" ;;
     --tier=*)                  TIER="${arg#--tier=}" ;;
     --dry-run|-n)              DRY_RUN=true ;;
@@ -241,10 +244,11 @@ SECURITY = os.path.join(TARGET, SECURITY_REL)
 #           safe-ai-skill holds, so a verdict chosen there (an ask, or no opinion at Off)
 #           is not overridden by a stricter kit rule. What it still writes: the allow
 #           list; DENY_OWN_HOOKS at every tier; DENY_KIT (chmod 777, chown, defaults,
-#           .safe-ai-skill/) from Relaxed up; DENY_BASH_C at Medium;
-#           DENY_GIT_CONFIG_AND_HOOKS at High. The 656 strings rule set 16 could emit and
-#           17 does not join LEGACY_RULE_IDS; the three scalars leave once
-#           (RETIRED_SCALARS).
+#           .safe-ai-skill/, .claude/security.json) from Relaxed up; DENY_BASH_C at
+#           Medium; DENY_GIT_CONFIG_AND_HOOKS at High. The 655 strings rule set 16 could
+#           emit and 17 does not join LEGACY_RULE_IDS; the three scalars leave once
+#           (RETIRED_SCALARS). apply also writes the tier into safe-ai-skill's own setting,
+#           the tier: line of .safe-ai-skill/policy.yaml: safe-ai-skill reads no kit file.
 RULE_SET_VERSION = 17
 # enforced.ruleIdsScope: this record lists the generated block and nothing else. Records
 # without it predate #165, when a first apply recorded the user's own rules as well.
@@ -576,16 +580,20 @@ DENY_OWN_HOOKS = [
 # Relaxed, Medium and High. safe-ai-skill has no rule for any of these:
 #   * chmod 777 and chown: a world-writable tree or a file handed to another owner.
 #   * defaults: macOS preferences, among them a LaunchAgent plist written by path.
-#   * .safe-ai-skill/: the kit's configuration of safe-ai-skill (its download-and-run
-#     deny, its extra secret globs). safe-ai-skill asks before a write that loosens it;
-#     the kit refuses every write. The maintainer tier omits it: in the kit's repository
-#     editing that file is a kit change.
+#   * .safe-ai-skill/: the kit's configuration of safe-ai-skill (its Solana rules, the
+#     project's tier, its download-and-run deny, its extra secret globs). safe-ai-skill
+#     asks before a write that loosens it; the kit refuses every write.
+#   * .claude/security.json: the kit's tier, which apply copies into that policy.
+#     safe-ai-skill reads no kit file, so it does not guard this one.
+# The maintainer tier omits the last two: in the kit's repository editing them is a kit
+# change.
 DENY_KIT = [
     "Bash(chmod 777 *)",
     "Bash(chmod -R 777 *)",
     "Bash(chown *)",
     "Bash(defaults *)",
     "Edit(/.safe-ai-skill/**)",
+    "Edit(/.claude/security.json)",
 ]
 
 # Medium only. safe-ai-skill reads a `bash -c` string at every tier and gates the commands
@@ -619,12 +627,14 @@ DENY_GIT_CONFIG_AND_HOOKS = [
 # ===========================================================================
 # the maintainer tier — the kit's own repository, never a user project (#162)
 # ===========================================================================
-# Relaxed, minus the two denies that obstruct work ON the kit: the project's hook scripts
-# are the kit's source, and the kit repo holds the policy.yaml install.sh ships.
+# Relaxed, minus the denies that obstruct work ON the kit: the project's hook scripts are
+# the kit's source, and the kit repo holds the policy.yaml and security.json install.sh
+# ships.
 # ~/.claude/hooks/** stays denied: the user's own hooks are not kit source.
 MAINTAINER_OMIT_DENY = frozenset([
     "Edit(/.claude/hooks/**)",
     "Edit(/.safe-ai-skill/**)",
+    "Edit(/.claude/security.json)",
 ])
 
 
@@ -1147,7 +1157,6 @@ RULE_SET_17_DROPPED = [
     "Edit(**/.env.production)",
     "Edit(**/.env.staging)",
     "Edit(**/.env.test)",
-    "Edit(/.claude/security.json)",
     "Edit(/.claude/settings.*.json)",
     "Edit(/.claude/settings.json)",
     "Edit(/.claude/settings.local.json)",
@@ -1891,6 +1900,87 @@ def sas_line():
     return state, SAS_NOTE[state] % scope if state == "installed" else SAS_NOTE[state]
 
 
+# ---------------------------------------------------------------- safe-ai-skill's tier
+
+# safe-ai-skill takes a project's tier from its own setting, the top-level `tier:` of the
+# project's .safe-ai-skill/policy.yaml, and reads no kit file. apply writes the kit's tier
+# there (the maintainer tier as relaxed), changing that line alone: the rest of the file is
+# install.sh's and /update's. safe-ai-skill takes it as a floor for its hooks (raise only)
+# and sets Claude Code's sandbox at it, lowering that only with the user's code.
+POLICY_REL = ".safe-ai-skill/policy.yaml"
+POLICY = os.path.join(TARGET, POLICY_REL)
+POLICY_TIER_LINE = re.compile(r"^tier[ \t]*:")
+# What apply writes where the policy is missing. /update takes it for a kit copy and puts the
+# kit's full policy back, keeping the tier (update.sh lists its blob, the tier line left out).
+POLICY_MISSING = (
+    "# safe-ai-skill project policy. /firewall wrote it because the kit's copy was missing;\n"
+    "# /update puts the kit's copy back and keeps the tier below.\n"
+    "solana: on\n"
+)
+
+
+def sas_tier(tier):
+    return "relaxed" if tier == "maintainer" else tier
+
+
+def policy_plan(tier):
+    """(new text or None, what to say or None) for writing `tier` into the policy. What to
+    say starts with a verb in the past tense; policy_dry() turns it into a plan."""
+    want = "tier: %s" % sas_tier(tier)
+    if os.path.islink(POLICY) or os.path.islink(os.path.dirname(POLICY)):
+        return None, ("WARNING: %s or its directory is a link, so the tier was not written "
+                      "there; safe-ai-skill does not see this tier until it is a file of this "
+                      "project" % POLICY_REL)
+    if not os.path.exists(POLICY):
+        return POLICY_MISSING + want + "\n", "created %s with %s (/update puts the kit's full copy back)" % (POLICY_REL, want)
+    try:
+        with open(POLICY, encoding="utf-8", newline="") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError):
+        return None, "WARNING: %s could not be read, so the tier was not written there" % POLICY_REL
+    out, found = [], False
+    for line in text.splitlines(True):
+        body = line.rstrip("\r\n")
+        if POLICY_TIER_LINE.match(body):
+            # One top-level key: a second tier line would make the file invalid YAML.
+            if not found:
+                out.append(want + line[len(body):])
+                found = True
+            continue
+        out.append(line)
+    if not found:
+        eol = "\r\n" if "\r\n" in text else "\n"
+        if out and not out[-1].endswith("\n"):
+            out[-1] += eol
+        out.append(want + eol)
+    new = "".join(out)
+    if new == text:
+        return None, None
+    return new, "wrote %s into %s" % (want, POLICY_REL)
+
+
+def policy_dry(note):
+    """`note` as what an apply would do."""
+    return "would " + {"created": "create", "wrote": "write"}[note.split(" ", 1)[0]] + " " + note.split(" ", 1)[1]
+
+
+def policy_named():
+    """The tier the policy's `tier:` line names, or None."""
+    try:
+        with open(POLICY, encoding="utf-8") as f:
+            for line in f:
+                if POLICY_TIER_LINE.match(line):
+                    return line.split(":", 1)[1].split("#", 1)[0].strip().strip("'\"") or None
+    except (OSError, UnicodeDecodeError):
+        pass
+    return None
+
+
+def write_policy(text):
+    os.makedirs(os.path.dirname(POLICY), exist_ok=True)
+    write_atomic(POLICY, text)
+
+
 # ---------------------------------------------------------------- main
 
 settings = load(SETTINGS)
@@ -1928,11 +2018,16 @@ if MODE == "show":
     print("target        : %s" % (enforced_before.get("target") or SETTINGS_REL))
     print("recorded      : %d rules" % len(recorded))
     print("safe-ai-skill : %s" % sas_line()[1])
+    named = policy_named()
+    print("its tier      : %s" % ("%s (%s)" % (named, POLICY_REL) if named else "none in %s" % POLICY_REL))
     print("absent        : %d recorded rules missing from %s" % (len(recorded - live), SETTINGS_REL))
     if declared and enforced_tier and declared != enforced_tier:
         print("drift         : declared '%s' has not been applied; run: firewall.sh apply" % declared)
     if recorded - live:
         print("drift         : settings.json lost rules the last apply wrote; re-apply")
+    if declared and named != sas_tier(declared):
+        print("drift         : safe-ai-skill does not have the declared tier in %s; run: "
+              "firewall.sh apply" % POLICY_REL)
     if "maintainer" in (declared, enforced_tier):
         print("WARNING       : maintainer tier — hook scripts and the safe-ai-skill policy "
               "editable. Only for working on the kit itself; never commit it as the default.")
@@ -1943,6 +2038,17 @@ if MODE == "show":
 tier = TIER_ARG or declared or "relaxed"
 if tier not in TIERS and tier != "maintainer":
     die("unknown tier '%s' (expected one of: %s)" % (tier, ", ".join(TIERS)))
+
+if MODE == "policy":
+    text, note = policy_plan(tier)
+    if text is None:
+        print("policy: %s" % (note or "%s already has tier: %s" % (POLICY_REL, sas_tier(tier))))
+    elif DRY:
+        print("policy: %s" % policy_dry(note))
+    else:
+        write_policy(text)
+        print("policy: %s" % note)
+    raise SystemExit(0)
 if tier == "maintainer" and not is_kit_checkout():
     # Refused rather than downgraded: silently writing Relaxed would leave security.json
     # and settings.json disagreeing about what was asked for. This is also what keeps
@@ -2112,7 +2218,11 @@ if not changed:
 for found in keypair_denies(settings):
     print("  WARNING: " + KEYPAIR_WARNING % found)
 
+policy_text, policy_note = policy_plan(tier)
+
 if DRY:
+    if policy_text is not None:
+        print("  dry run: %s" % policy_dry(policy_note))
     print("  dry run: %s and %s were not written" % (SETTINGS_REL, SECURITY_REL))
     if would_refuse:
         print("  dry run: exit 1, because a real apply would be refused (WARNING above)")
@@ -2121,6 +2231,11 @@ if DRY:
 write_atomic(SETTINGS, settings_text)
 write_atomic(SECURITY, security_text)
 print("  wrote %s (%d rules) and %s" % (SETTINGS_REL, len(rule_ids), SECURITY_REL))
+if policy_text is not None:
+    write_policy(policy_text)
+    print("  " + policy_note)
+elif policy_note:
+    print("  " + policy_note)
 sas_now, sas_text = sas_line()
 if sas_now != "installed":
     print("  WARNING: safe-ai-skill is " + sas_text)

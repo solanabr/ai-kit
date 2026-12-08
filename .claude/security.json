@@ -1,22 +1,22 @@
 {
-  "_README": "Agentic firewall. Change one word below — tier — then run: bash .claude/bin/firewall.sh apply (or /firewall <tier>). safe-ai-skill is the firewall: it reads this tier as a floor for the project (it raises its own tier to it, never lowers it), gates every command, file and MCP call, and writes Claude Code's sandbox into .claude/settings.local.json. The kit's own rules in .claude/settings.json take effect in the NEXT session, because Claude Code reads permission rules once at session start. Everything under enforced is a machine record; do not hand-edit it.",
+  "_README": "Agentic firewall. Change one word below — tier — then run: bash .claude/bin/firewall.sh apply (or /firewall <tier>). safe-ai-skill is the firewall: apply writes this tier into its own setting, the tier: line of .safe-ai-skill/policy.yaml, which it takes as a floor for the project (it raises its own tier to it, never lowers it); it gates every command, file and MCP call, and writes Claude Code's sandbox into .claude/settings.local.json at that tier. The kit's own rules in .claude/settings.json take effect in the NEXT session, because Claude Code reads permission rules once at session start. Everything under enforced is a machine record; do not hand-edit it.",
 
   "tier": "relaxed",
 
   "_tiers": {
-    "off": "The kit adds its allow list and a deny on edits to its hook scripts, nothing else. safe-ai-skill runs at the tier the user set for it, Relaxed unless they changed it: a kit tier can raise it, never lower it. To turn the firewall itself off, the user runs `safe-ai-skill tier off`, which needs their confirmation code; at its Off every hook is quiet and the sandbox block is taken back, and only safe-ai-skill's own files stay protected.",
-    "relaxed": "Default, and kept out of the way of day-to-day work. safe-ai-skill at Relaxed: the sandbox on with every host open but the refused ones (request bins, tunnels, paste hosts, mainnet RPC); credential stores, key material, wallets, shell history and production env files (.env.production, .env.prod*) denied; system commands (sudo, a crontab, launchctl load, mkfs, shutdown) denied; on mainnet or a cluster it cannot name, what cannot be undone and a transfer of SOL denied, other writes asked; destructive git, publishes and secret-carrying requests asked; devnet, testnet and a local validator run. The project .env stays readable. The kit adds denies on chmod 777, chown, defaults and edits of .safe-ai-skill/.",
+    "off": "The kit adds its allow list and a deny on edits to its hook scripts, nothing else. safe-ai-skill runs at the tier the user set for it, Relaxed unless they changed it: the project's tier can raise it, never lower it. Where the user chose no tier of their own, safe-ai-skill leaves Claude Code's sandbox off in a project at off. To turn the firewall itself off, the user runs `safe-ai-skill tier off`, which needs their confirmation code; at its Off every hook is quiet and the sandbox block is taken back, and only safe-ai-skill's own files stay protected.",
+    "relaxed": "Default, and kept out of the way of day-to-day work. safe-ai-skill at Relaxed: the sandbox on with every host open but the refused ones (request bins, tunnels, paste hosts, mainnet RPC); credential stores, key material, wallets, shell history and production env files (.env.production, .env.prod*) denied; system commands (sudo, a crontab, launchctl load, mkfs, shutdown) denied; on mainnet or a cluster it cannot name, what cannot be undone and a transfer of SOL denied, other writes asked; destructive git, publishes and secret-carrying requests asked; devnet, testnet and a local validator run. The project .env stays readable. The kit adds denies on chmod 777, chown, defaults and edits of .safe-ai-skill/ and of this file.",
     "medium": "Relaxed plus, in safe-ai-skill: project .env reads and writes denied, the wallet files closed to sandboxed commands, a request body to any other host asked, force push and gh pr merge asked, publishes denied, SIGKILL, killall, pkill and container, image and volume removal denied, MCP executors refused by name. On-chain, as at Relaxed: devnet, testnet and a local validator run. The kit adds a bash -c deny (which stops memsearch's recall). Meant for interactive sessions: headless, safe-ai-skill turns each of its asks into a deny.",
     "high": "Medium plus, in safe-ai-skill: reads fenced to the project and the toolchain, the settings files and .mcp.json locked, mainnet writes, force push and gh pr merge denied, an irreversible action on a test cluster denied and every other test-cluster write asked, starting a workflow and retrying a command outside the sandbox asked, bash -c denied. The kit adds denies on the file tools' writes to .git/config and .git/hooks/. Interactive only."
   },
 
-  "_scope": "safe-ai-skill (a required plugin) enforces the tiers: its hooks, its permission rules and Claude Code's sandbox, with its Solana rules on through the kit's .safe-ai-skill/policy.yaml (solana: on). The kit writes its allow list and the few denies above that safe-ai-skill has no counterpart for. Without safe-ai-skill installed and enabled there is no sandbox and no guard at all, and /firewall says so. What no tier can do: close egress for a local MCP server, which runs outside the sandbox. docs/firewall.md (Who enforces what) and safe-ai-skill's docs/tiers.md give every rule and the layer that enforces it.",
+  "_scope": "safe-ai-skill (a required plugin) enforces the tiers: its hooks, its permission rules and Claude Code's sandbox, with its Solana rules on and the tier above, through its own settings in the kit's .safe-ai-skill/policy.yaml (solana: on, tier:); it reads no kit file. The kit writes its allow list and the few denies above that safe-ai-skill has no counterpart for. Without safe-ai-skill installed and enabled there is no sandbox and no guard at all, and /firewall says so. What no tier can do: close egress for a local MCP server, which runs outside the sandbox. docs/firewall.md (Who enforces what) and safe-ai-skill's docs/tiers.md give every rule and the layer that enforces it.",
 
   "enforced": {
     "tier": "relaxed",
     "ruleSetVersion": 17,
     "target": ".claude/settings.json",
-    "sha256": "926bc471361413a188844d8607fa5522bc568097cf650088e8bf810ba6881168",
+    "sha256": "33138f47daf965b922e9f7ec9897e4ac83ddc313ade9210eb8c17f37a8fac932",
     "ruleIds": [
       "Bash(anchor *)",
       "Bash(cargo build*)",
@@ -230,7 +230,8 @@
       "Bash(chmod -R 777 *)",
       "Bash(chown *)",
       "Bash(defaults *)",
-      "Edit(/.safe-ai-skill/**)"
+      "Edit(/.safe-ai-skill/**)",
+      "Edit(/.claude/security.json)"
     ],
     "ruleIdsScope": "generated"
   }

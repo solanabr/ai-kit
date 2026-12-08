@@ -39,8 +39,8 @@ if [ "$status" -eq 2 ]; then
   echo "  SKIP: no YAML parser (ruby or python3 with PyYAML) to parse $POLICY"
 else
   assert_eq "0" "$status" "$POLICY parses as YAML"
-  assert_eq "True" "$(printf '%s' "$JSON" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(sorted(d) == ["secrets", "solana", "supply_chain"] and d["supply_chain"] == {"exec_install_scripts": "deny"} and sorted(d["secrets"]) == ["deny_read_globs"])')" \
-    "It sets only solana, supply_chain.exec_install_scripts, to deny, and secrets.deny_read_globs"
+  assert_eq "True" "$(printf '%s' "$JSON" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(sorted(d) == ["secrets", "solana", "supply_chain", "tier"] and d["tier"] == "relaxed" and d["supply_chain"] == {"exec_install_scripts": "deny"} and sorted(d["secrets"]) == ["deny_read_globs"])')" \
+    "It sets only solana, tier (relaxed, the kit's default), supply_chain.exec_install_scripts, to deny, and secrets.deny_read_globs"
   # The kit turns safe-ai-skill's Solana rules on through this setting, not through
   # safe-ai-skill detecting a kit project. YAML 1.1 reads the bare word as true.
   assert_eq "True" "$(printf '%s' "$JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["solana"] in (True, "on"))')" \
@@ -110,7 +110,9 @@ assert_contains "$OUT" 'add "**/.env.schema" to it' "An edited allow list withou
 assert_eq "" "$(printf '%s\n' "$OUT" | grep -F "was edited, so it was kept" || true)" "...and no missing-settings notice: it keeps all three"
 printf 'solana: off\nsupply_chain:\n  exec_install_scripts: deny\nsecrets:\n  deny_read_globs: ["~/.ssh/**"]\n' > "$P4/$POLICY"
 OUT="$(update_kit "$P4")"
-assert_eq "" "$(printf '%s\n' "$OUT" | grep -F "$POLICY" || true)" "An edited policy that keeps the kit's settings, sets solana either way and has no allow list gets no notice"
+assert_eq "" "$(printf '%s\n' "$OUT" | grep -F "[notice] $POLICY" || true)" "An edited policy that keeps the kit's settings, sets solana either way and has no allow list gets no notice"
+assert_contains "$OUT" "[set] $POLICY: tier: relaxed" "...but gets the kit's tier line, which it lacked"
+assert_eq "tier: relaxed" "$(grep '^tier' "$P4/$POLICY")" "...from security.json"
 printf 'supply_chain:\n  exec_install_scripts: deny\nsecrets:\n  deny_read_globs: ["~/.ssh/**"]\n' > "$P4/$POLICY"
 OUT="$(update_kit "$P4")"
 assert_contains "$OUT" "It lacks the kit's solana: on" "An edited policy without solana gets the Solana notice"
@@ -154,20 +156,63 @@ assert_file_not_exists "$TEMP_DIR/shared-dir/policy.yaml" "update.sh does not cr
 assert_contains "$OUT" "[notice] $POLICY or its directory is a link, so it was left alone" "...and says so"
 rm -f "$P4/.safe-ai-skill"
 
+echo "[the tier line]"
+# safe-ai-skill reads no kit file: the kit's tier reaches it as the tier: line of the
+# policy, which firewall.sh writes and /update keeps in step with security.json.
+P5="$(new_project tierline)"
+install_kit --tier=medium "$P5"
+assert_eq "tier: medium" "$(grep '^tier' "$P5/$POLICY")" "install.sh --tier=medium writes the tier into the policy"
+assert_eq "$(grep -v '^tier' "$REPO_ROOT/$POLICY")" "$(grep -v '^tier' "$P5/$POLICY")" "...which is otherwise the kit's template"
+OUT="$(update_kit "$P5")"
+assert_eq "" "$(printf '%s\n' "$OUT" | grep -F "$POLICY" || true)" "update.sh leaves the kit's current policy with the project's tier alone"
+if OLD_POLICY="$(git -C "$REPO_ROOT" cat-file -p 636f1003bb0228e11136f8d78c284d8ce3181eec 2>/dev/null)"; then
+  # An install from before the tier line: an unedited old policy, the tier in security.json alone.
+  printf '%s\n' "$OLD_POLICY" > "$P5/$POLICY"
+  DRY="$(update_kit "$P5" --dry-run)"
+  assert_contains "$DRY" "[would update] $POLICY (unedited copy" "update.sh --dry-run refreshes an old policy without the tier line"
+  OUT="$(update_kit "$P5")"
+  assert_contains "$OUT" "[updated] $POLICY (unedited copy" "update.sh refreshes it"
+  assert_contains "$OUT" "[set] $POLICY: tier: medium" "...and writes the project's tier into it"
+  assert_eq "tier: medium" "$(grep '^tier' "$P5/$POLICY")" "...from security.json"
+  # The same old copy with the line a newer firewall.sh added is still the kit's copy.
+  printf '%s\ntier: medium\n' "$OLD_POLICY" > "$P5/$POLICY"
+  OUT="$(update_kit "$P5")"
+  assert_contains "$OUT" "[updated] $POLICY (unedited copy" "an old policy with a tier line is still the kit's copy"
+  assert_eq "tier: medium" "$(grep '^tier' "$P5/$POLICY")" "...and keeps its tier"
+else
+  echo "  SKIP: the old-policy tier cases need the kit's git history (shallow clone)"
+fi
+rm -f "$P5/$POLICY"
+(cd "$P5" && bash .claude/bin/firewall.sh policy >/dev/null 2>&1)
+assert_file_contains "$P5/$POLICY" "/firewall wrote it because the kit's copy was missing" "firewall.sh writes a policy where it is missing"
+OUT="$(update_kit "$P5")"
+assert_contains "$OUT" "[updated] $POLICY (unedited copy" "update.sh takes that file for the kit's and puts the full copy back"
+assert_eq "$(grep -v '^tier' "$REPO_ROOT/$POLICY")" "$(grep -v '^tier' "$P5/$POLICY")" "...the kit's template"
+assert_eq "tier: medium" "$(grep '^tier' "$P5/$POLICY")" "...with the project's tier"
+printf 'supply_chain:\n  exec_install_scripts: deny\n' > "$P5/$POLICY"
+DRY="$(update_kit "$P5" --dry-run)"
+assert_contains "$DRY" "[would set] $POLICY: tier: medium" "update.sh --dry-run names the tier line an edited policy lacks"
+assert_eq "" "$(grep '^tier' "$P5/$POLICY" || true)" "...and writes nothing"
+OUT="$(update_kit "$P5")"
+assert_contains "$OUT" "[set] $POLICY: tier: medium" "update.sh writes the tier line into an edited policy"
+assert_file_contains "$P5/$POLICY" "exec_install_scripts: deny" "...and keeps the rest of it"
+
 # update.sh's list of earlier policy versions is pasted by hand. Every version the file
 # has had in the kit's history must be on it, or an unedited copy of the missing one
 # would be kept as if the user had edited it. Extra entries are harmless: a squash merge
 # drops a PR branch's versions from main's history. Needs full history.
 if [ "$(git -C "$REPO_ROOT" rev-parse --is-shallow-repository 2>/dev/null)" = false ]; then
-  CURRENT="$(tr -d '\r' < "$REPO_ROOT/$POLICY" | git hash-object --stdin)"
   LISTED=" $(grep -E '^ *SHIPPED_POLICY_BLOBS="' "$REPO_ROOT/.claude/bin/update.sh" | grep -oE '[0-9a-f]{40}' | tr '\n' ' ')"
   MISSING=""
+  # As update.sh compares them: CRs stripped and top-level tier: lines left out.
+  CURRENT="$(tr -d '\r' < "$REPO_ROOT/$POLICY" | grep -vE '^tier[[:space:]]*:' | git hash-object --stdin)"
   for c in $(git -C "$REPO_ROOT" rev-list HEAD -- "$POLICY"); do
-    b="$(git -C "$REPO_ROOT" rev-parse -q --verify "$c:$POLICY" 2>/dev/null)" || continue
+    git -C "$REPO_ROOT" cat-file -e "$c:$POLICY" 2>/dev/null || continue
+    b="$(git -C "$REPO_ROOT" show "$c:$POLICY" | tr -d '\r' | grep -vE '^tier[[:space:]]*:' | git hash-object --stdin)"
     [ "$b" = "$CURRENT" ] && continue
     case "$LISTED" in *" $b "*) ;; *) MISSING="$MISSING $b" ;; esac
   done
-  assert_eq "" "$MISSING" "update.sh's SHIPPED_POLICY_BLOBS lists every earlier version of $POLICY"
+  assert_eq "" "$MISSING" "update.sh's SHIPPED_POLICY_BLOBS lists every earlier version of $POLICY, as it compares them"
 else
   echo "  SKIP: the shipped-policy list check needs full git history (shallow clone)"
 fi

@@ -148,7 +148,7 @@ for r in "Read(~/.ssh/**)" "Read(~/.config/solana/id.json)" "Bash(cat *keypair*.
   assert_rule deny "$r" no "permissions.deny leaves $r to safe-ai-skill"
 done
 # What the kit keeps at Relaxed, the tier this file is generated for.
-assert_eq "Edit(/.claude/hooks/**) | Edit(~/.claude/hooks/**) | Bash(chmod 777 *) | Bash(chmod -R 777 *) | Bash(chown *) | Bash(defaults *) | Edit(/.safe-ai-skill/**)" \
+assert_eq "Edit(/.claude/hooks/**) | Edit(~/.claude/hooks/**) | Bash(chmod 777 *) | Bash(chmod -R 777 *) | Bash(chown *) | Bash(defaults *) | Edit(/.safe-ai-skill/**) | Edit(/.claude/security.json)" \
   "$(python3 -c "
 import json
 print(' | '.join(json.load(open('$SETTINGS'))['permissions']['deny']))" 2>/dev/null)" \

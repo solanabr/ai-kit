@@ -408,6 +408,17 @@ if [ -f "$TEMP_DIR/repo/.claude/settings.json" ] && [ ! -f "$TARGET_DIR/$CONFIG_
   SETTINGS_FRESH=true
 fi
 
+# safe-ai-skill project policy: its Solana rules on, the project's tier, and the kit's
+# extra denies (download-and-run from unlisted hosts; reads of shell history, ~/.ssh and
+# key containers). Written once, never overwritten, and before the firewall below, whose
+# apply writes the tier into it. Claude Code only: its hooks don't run under --agents.
+POLICY=".safe-ai-skill/policy.yaml"
+if [ "$AGENTS_ONLY" = false ] && [ -f "$TEMP_DIR/repo/$POLICY" ] && [ ! -f "$TARGET_DIR/$POLICY" ]; then
+  mkdir -p "$TARGET_DIR/.safe-ai-skill"
+  cp "$TEMP_DIR/repo/$POLICY" "$TARGET_DIR/$POLICY"
+  ok "Created $POLICY (safe-ai-skill's Solana rules, the tier, the kit's extra denies)"
+fi
+
 # ── Agentic firewall (Claude Code only — see AGENTS_SKIP_FILES above) ───────
 # security.json records the tier; bin/firewall.sh turns it into the permissions
 # and sandbox block in settings.json. Protected like settings.json, and a
@@ -496,21 +507,17 @@ elif run_firewall_apply; then
 else
   warn "Firewall tier recorded as $TIER, but firewall.sh apply failed — run /firewall $TIER"
 fi
+# The tier in safe-ai-skill's own setting, also where no apply ran above (an apply writes
+# it too). safe-ai-skill reads no kit file.
+if [ -f "$FIREWALL_SH" ] && [ -f "$SECURITY_JSON" ]; then
+  (cd "$TARGET_DIR" && bash "$FIREWALL_SH" policy >/dev/null 2>&1) \
+    || warn "Could not write the tier into $POLICY — run /firewall $TIER"
+fi
 fi  # AGENTS_ONLY
 
 # MCP config: lives at project root as .mcp.json (Claude Code only reads this path)
 if [ -f "$TEMP_DIR/repo/.mcp.json" ] && [ ! -f "$TARGET_DIR/.mcp.json" ]; then
   cp "$TEMP_DIR/repo/.mcp.json" "$TARGET_DIR/.mcp.json"
-fi
-
-# safe-ai-skill project policy: the kit's extra denies (download-and-run from unlisted
-# hosts; reads of shell history, ~/.ssh and key containers). Written once, never
-# overwritten. Claude Code only: its hooks don't run under --agents.
-POLICY=".safe-ai-skill/policy.yaml"
-if [ "$AGENTS_ONLY" = false ] && [ -f "$TEMP_DIR/repo/$POLICY" ] && [ ! -f "$TARGET_DIR/$POLICY" ]; then
-  mkdir -p "$TARGET_DIR/.safe-ai-skill"
-  cp "$TEMP_DIR/repo/$POLICY" "$TARGET_DIR/$POLICY"
-  ok "Created $POLICY (the kit's extra safe-ai-skill denies)"
 fi
 
 # The safe-ai-skill plugin itself. settings.json enables it, but Claude Code installs a

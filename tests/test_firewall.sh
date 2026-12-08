@@ -341,9 +341,9 @@ import json, sys
 print(' | '.join((json.load(open(sys.argv[1])).get('permissions') or {}).get('deny') or []))" "$WORK/gen.$1.json" 2>/dev/null
 }
 HOOKS_DENY="Edit(/.claude/hooks/**) | Edit(~/.claude/hooks/**)"
-KIT_DENY="Bash(chmod 777 *) | Bash(chmod -R 777 *) | Bash(chown *) | Bash(defaults *) | Edit(/.safe-ai-skill/**)"
+KIT_DENY="Bash(chmod 777 *) | Bash(chmod -R 777 *) | Bash(chown *) | Bash(defaults *) | Edit(/.safe-ai-skill/**) | Edit(/.claude/security.json)"
 assert_eq "$HOOKS_DENY" "$(deny_of off)" "off writes the kit's own hooks deny and nothing else"
-assert_eq "$HOOKS_DENY | $KIT_DENY" "$(deny_of relaxed)" "relaxed adds chmod 777, chown, defaults and the safe-ai-skill policy"
+assert_eq "$HOOKS_DENY | $KIT_DENY" "$(deny_of relaxed)" "relaxed adds chmod 777, chown, defaults, the safe-ai-skill policy and the kit's tier file"
 assert_eq "$HOOKS_DENY | $KIT_DENY | Bash(bash -c *)" "$(deny_of medium)" "medium adds bash -c"
 assert_eq "$HOOKS_DENY | $KIT_DENY | Edit(**/.git/config) | Edit(**/.git/hooks) | Edit(**/.git/hooks/**)" \
   "$(deny_of high)" "high adds the file tools' writes to .git/config and .git/hooks/, and not bash -c (safe-ai-skill writes it there)"
@@ -896,8 +896,8 @@ if others != {k: v for k, v in m.items() if k not in ('permissions', 'sandbox')}
     diffs.append('non-firewall keys changed')
 print(' | '.join(diffs))
 " "$WORK/maint-relaxed.json" "$WORK/gen.maintainer.json" 2>/dev/null || echo __ERROR__)"
-assert_eq "permissions.deny -['Edit(/.claude/hooks/**)', 'Edit(/.safe-ai-skill/**)'] +[]" \
-  "$MAINT_DIFF" "maintainer differs from relaxed by exactly the two kit-self-protection denies"
+assert_eq "permissions.deny -['Edit(/.claude/hooks/**)', 'Edit(/.claude/security.json)', 'Edit(/.safe-ai-skill/**)'] +[]" \
+  "$MAINT_DIFF" "maintainer differs from relaxed by exactly the three kit-self-protection denies"
 assert_eq "yes" "$(python3 -c "
 import json
 deny = (json.load(open('$WORK/gen.maintainer.json')).get('permissions') or {}).get('deny') or []
@@ -1185,6 +1185,47 @@ assert_contains "$( (cd "$WORK/proj" && CLAUDE_CONFIG_DIR="$CC" bash .claude/bin
 rm -f "$WORK/proj/.claude/settings.local.json"
 assert_eq "no" "$( (cd "$WORK/proj" && CLAUDE_CONFIG_DIR="$CC" bash .claude/bin/firewall.sh apply relaxed) 2>&1 | grep -q 'WARNING: safe-ai-skill' && echo yes || echo no)" \
   "apply says nothing when it is installed and enabled"
+
+# ── safe-ai-skill's tier: apply writes it into the project policy, that line alone ─
+# safe-ai-skill reads no kit file. Its tier for the project is the tier: line of
+# .safe-ai-skill/policy.yaml, which apply writes from the tier it records.
+echo "[safe-ai-skill's tier]"
+PT="$WORK/ptier"; mkdir -p "$PT/.claude/bin"
+cp "$REPO_ROOT/.claude/settings.json" "$PT/.claude/settings.json"
+cp "$SECURITY" "$PT/.claude/security.json"
+cp "$FIREWALL" "$PT/.claude/bin/firewall.sh"
+PTP="$PT/.safe-ai-skill/policy.yaml"
+fw_pt() { (cd "$PT" && CLAUDE_CONFIG_DIR="$CC" bash .claude/bin/firewall.sh "$@") 2>&1; }
+OUT="$(fw_pt apply medium --dry-run)"
+assert_contains "$OUT" "dry run: would create .safe-ai-skill/policy.yaml with tier: medium" "a dry run names the policy it would create"
+assert_file_not_exists "$PTP" "...and writes none"
+OUT="$(fw_pt apply medium)"
+assert_contains "$OUT" "created .safe-ai-skill/policy.yaml with tier: medium" "apply creates the policy where it is missing"
+assert_file_contains "$PTP" "solana: on" "...with the kit's solana: on"
+assert_eq "tier: medium" "$(grep '^tier' "$PTP")" "...and the tier"
+cp "$REPO_ROOT/.safe-ai-skill/policy.yaml" "$PTP"
+fw_pt apply high >/dev/null
+assert_eq "tier: high" "$(grep '^tier' "$PTP")" "apply rewrites the tier line of the kit's policy"
+assert_eq "$(grep -v '^tier' "$REPO_ROOT/.safe-ai-skill/policy.yaml")" "$(grep -v '^tier' "$PTP")" "...and nothing else in it"
+assert_contains "$(fw_pt show)" "its tier      : high (.safe-ai-skill/policy.yaml)" "show names the tier safe-ai-skill has"
+printf 'secrets:\n  env_read: deny\ntier: off\n# mine\ntier: low\n' > "$PTP"
+assert_contains "$(fw_pt show)" "drift         : safe-ai-skill does not have the declared tier" "show names a policy whose tier differs"
+OUT="$(fw_pt policy --dry-run)"
+assert_contains "$OUT" "policy: would write tier: high into .safe-ai-skill/policy.yaml" "policy --dry-run names the line it would write"
+OUT="$(fw_pt policy)"
+assert_contains "$OUT" "policy: wrote tier: high" "policy writes the declared tier alone"
+assert_eq "secrets:|  env_read: deny|tier: high|# mine" "$(paste -sd'|' "$PTP")" \
+  "an edited policy keeps its lines: the tier line is replaced in place, and a second one dropped"
+assert_eq "policy: .safe-ai-skill/policy.yaml already has tier: high" "$(fw_pt policy)" "a second run changes nothing"
+printf 'solana: on\r\n' > "$PTP"
+fw_pt apply relaxed >/dev/null
+assert_eq "True" "$(python3 -c 'import sys; print(open(sys.argv[1], "rb").read() == b"solana: on\r\ntier: relaxed\r\n")' "$PTP")" \
+  "a CRLF policy gets a CRLF tier line"
+rm -f "$PTP"; printf 'tier: high\n' > "$WORK/outside-policy.yaml"; ln -s "$WORK/outside-policy.yaml" "$PTP"
+OUT="$(fw_pt apply medium)"
+assert_contains "$OUT" "WARNING: .safe-ai-skill/policy.yaml or its directory is a link" "a linked policy is not written through"
+assert_eq "tier: high" "$(cat "$WORK/outside-policy.yaml")" "...and the file it points to keeps its tier"
+rm -f "$PTP"
 
 # ── the rule-set history names each number once, and ends at RULE_SET_VERSION ─
 # /update re-applies a tier only when the recorded number is behind, so two rule sets

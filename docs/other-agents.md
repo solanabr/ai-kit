@@ -20,7 +20,7 @@ A plugin's `plugin.json` `settings` object honors only `agent` and `subagentStat
 
 **What is missing**
 
-- **The kit tier,** which lives in `.claude/security.json`, and the kit's own few rules (the hook-script deny, `chmod 777`, `chown`, `defaults`, the `.safe-ai-skill/` deny, Medium's `bash -c`, High's `.git/config` fence).
+- **The kit tier,** which `/firewall` keeps in `.claude/security.json` and writes into the project's `.safe-ai-skill/policy.yaml` (`tier:`), and the kit's own few rules (the hook-script deny, `chmod 777`, `chown`, `defaults`, the `.safe-ai-skill/` deny, Medium's `bash -c`, High's `.git/config` fence).
 - **safe-ai-skill's Solana rules, until you turn them on.** They are a safe-ai-skill setting, off by default. A full install turns them on with `solana: on` in the project's `.safe-ai-skill/policy.yaml`, which a plugin install does not write. Put `solana: on` in `~/.safe-ai-skill/policy.yaml` (or the project's `.safe-ai-skill/policy.yaml`) to get the on-chain gates: cluster resolution, mainnet and irreversible actions, spend caps and grants. safe-ai-skill says so once, at the first session in a project that looks like Solana work. Key files, the wallet included, are protected either way.
 
 ## Grok Build
@@ -49,7 +49,7 @@ The kit installs safe-ai-skill only as a Claude Code plugin, but safe-ai-skill a
 
 - Both need its standalone CLI (its own `install.sh`), and every `ask` becomes a deny, because neither agent can prompt from a hook.
 - Codex still has no `Read` tool to gate, and opencode's `webfetch` is ungated.
-- Neither makes the kit's tier apply: an `--agents` install has no `security.json`, so safe-ai-skill runs at its own tier, Relaxed unless you set another.
+- Neither makes the kit's tier apply: an `--agents` install has no `security.json` and no `.safe-ai-skill/policy.yaml`, so safe-ai-skill runs at its own tier, Relaxed unless you set another.
 
 To vet an add-on from any agent, use its CLI: `npx @stbr/safe-ai-skill add skill|mcp <source>`.
 

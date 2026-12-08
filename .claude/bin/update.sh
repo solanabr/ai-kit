@@ -1632,8 +1632,11 @@ fi
 # safe-ai-skill project policy (Claude Code installs only; its hooks don't run under
 # --agents): add it when missing, refresh it while it is still a copy the kit shipped,
 # and gitignore it with the kit config while that block is present. An edited policy is
-# the user's and is left alone, and so is a link: it points somewhere this project does
-# not own, so /update never writes through one, not even to create the file.
+# the user's and is left alone, but for its tier: line, and so is a link: it points
+# somewhere this project does not own, so /update never writes through one, not even to
+# create the file. The tier: line is the kit's: firewall.sh writes the tier from
+# security.json there, safe-ai-skill's own setting, so it is left out of the comparison
+# and put back after a refresh (firewall.sh policy).
 POLICY=".safe-ai-skill/policy.yaml"
 POLICY_SRC="$TEMP_DIR/repo/$POLICY"
 [ -f "$POLICY_SRC" ] || [ -n "$LOCAL_SRC_NOTE" ] || POLICY_SRC="${LOCAL_SRC:+$LOCAL_SRC/$POLICY}"
@@ -1649,34 +1652,62 @@ if [ "$CONFIG_NAME" = ".claude" ] && [ -n "$POLICY_SRC" ] && [ -f "$POLICY_SRC" 
       CHANGES="$CHANGES  [created] $POLICY\n"
     fi
   elif ! cmp -s "$POLICY_SRC" "$TARGET_DIR/$POLICY"; then
-    # Git blob ids, CRs stripped, of every earlier version of the policy in the kit's
-    # history, PR branches included. A match is still kit-owned, so it takes this
+    # Git blob ids, CRs stripped and top-level tier: lines left out, of every version of
+    # the policy in the kit's history, PR branches included, and of the file firewall.sh
+    # writes where it was missing (13c3a36). A match is still kit-owned, so it takes this
     # version. tests/test_safe_ai_skill_policy.sh fails when a version is missing here.
-    SHIPPED_POLICY_BLOBS="190fceae262b77cd0429aa9132c204149ecc3475 636f1003bb0228e11136f8d78c284d8ce3181eec d6d72c40dc66d94aa9c6e2178c6fea35bedf49e7 2e5f558930f7f30b4f46b061ee34c6e3e91d7afe 2dae448693aac81d0caf55fd7bab13d67ada44bf dfa45c9f2e00c2eba85847cbe09310a615de29a5"
-    pblob="$(tr -d '\r' < "$TARGET_DIR/$POLICY" | git hash-object --stdin 2>/dev/null)" || pblob=""
-    case " $SHIPPED_POLICY_BLOBS " in
-      *" ${pblob:-none} "*)
-        if [ "$DRY_RUN" = true ]; then
-          CHANGES="$CHANGES  [would update] $POLICY (unedited copy, refreshed to this version)\n"
-        else
-          cp "$POLICY_SRC" "$TARGET_DIR/$POLICY"
-          CHANGES="$CHANGES  [updated] $POLICY (unedited copy, refreshed to this version)\n"
-        fi ;;
-      *)
-        # An edited policy keeps none of what the kit's copy adds; say which settings it
-        # lacks. An allow list there replaces safe-ai-skill's default one, which names the
-        # env templates, varlock's .env.schema among them.
-        grep -qE '^[[:space:]]*exec_install_scripts:[[:space:]]*deny' "$TARGET_DIR/$POLICY" \
-          && grep -qE '^[[:space:]]*deny_read_globs:' "$TARGET_DIR/$POLICY" \
-          || CHANGES="$CHANGES  [notice] $POLICY was edited, so it was kept. It lacks the kit's supply_chain.exec_install_scripts: deny or its secrets.deny_read_globs (shell history, ~/.ssh, key containers): copy them from https://github.com/solanabr/ai-kit/blob/main/$POLICY\n"
-        # The kit turns safe-ai-skill's Solana rules on through this file. A policy that
-        # sets solana either way has made its choice.
-        grep -qE '^solana:' "$TARGET_DIR/$POLICY" \
-          || CHANGES="$CHANGES  [notice] $POLICY was edited, so it was kept. It lacks the kit's solana: on, which turns on safe-ai-skill's Solana rules (mainnet asks, spend caps, grants): add that line to it\n"
-        if grep -qE '^[[:space:]]*allow_read_globs:' "$TARGET_DIR/$POLICY" && ! grep -qF '**/.env.schema' "$TARGET_DIR/$POLICY"; then
-          CHANGES="$CHANGES  [notice] $POLICY sets secrets.allow_read_globs without varlock's .env.schema, which holds key names and never values: add \"**/.env.schema\" to it, or delete the list to use safe-ai-skill's default\n"
-        fi ;;
-    esac
+    SHIPPED_POLICY_BLOBS="190fceae262b77cd0429aa9132c204149ecc3475 636f1003bb0228e11136f8d78c284d8ce3181eec d6d72c40dc66d94aa9c6e2178c6fea35bedf49e7 2e5f558930f7f30b4f46b061ee34c6e3e91d7afe 2dae448693aac81d0caf55fd7bab13d67ada44bf dfa45c9f2e00c2eba85847cbe09310a615de29a5 f10583ec3a5ef2c897dd2497353b93f6a539e44a e72b7f1e0e7dd1721e89d20691a3a2f8c3622a45 13c3a36a1e776caeb7098059c465669b8c6ba30b"
+    pblob="$(tr -d '\r' < "$TARGET_DIR/$POLICY" | grep -vE '^tier[[:space:]]*:' | git hash-object --stdin 2>/dev/null)" || pblob=""
+    sblob="$(tr -d '\r' < "$POLICY_SRC" | grep -vE '^tier[[:space:]]*:' | git hash-object --stdin 2>/dev/null)" || sblob=""
+    if [ -n "$pblob" ] && [ "$pblob" = "$sblob" ]; then
+      :  # The kit's current copy with another tier: line: nothing to refresh; the line is set below.
+    else
+      case " $SHIPPED_POLICY_BLOBS " in
+        *" ${pblob:-none} "*)
+          if [ "$DRY_RUN" = true ]; then
+            CHANGES="$CHANGES  [would update] $POLICY (unedited copy, refreshed to this version)\n"
+          else
+            cp "$POLICY_SRC" "$TARGET_DIR/$POLICY"
+            CHANGES="$CHANGES  [updated] $POLICY (unedited copy, refreshed to this version)\n"
+          fi ;;
+        *)
+          # An edited policy keeps none of what the kit's copy adds; say which settings it
+          # lacks. An allow list there replaces safe-ai-skill's default one, which names the
+          # env templates, varlock's .env.schema among them.
+          grep -qE '^[[:space:]]*exec_install_scripts:[[:space:]]*deny' "$TARGET_DIR/$POLICY" \
+            && grep -qE '^[[:space:]]*deny_read_globs:' "$TARGET_DIR/$POLICY" \
+            || CHANGES="$CHANGES  [notice] $POLICY was edited, so it was kept. It lacks the kit's supply_chain.exec_install_scripts: deny or its secrets.deny_read_globs (shell history, ~/.ssh, key containers): copy them from https://github.com/solanabr/ai-kit/blob/main/$POLICY\n"
+          # The kit turns safe-ai-skill's Solana rules on through this file. A policy that
+          # sets solana either way has made its choice.
+          grep -qE '^solana:' "$TARGET_DIR/$POLICY" \
+            || CHANGES="$CHANGES  [notice] $POLICY was edited, so it was kept. It lacks the kit's solana: on, which turns on safe-ai-skill's Solana rules (mainnet asks, spend caps, grants): add that line to it\n"
+          if grep -qE '^[[:space:]]*allow_read_globs:' "$TARGET_DIR/$POLICY" && ! grep -qF '**/.env.schema' "$TARGET_DIR/$POLICY"; then
+            CHANGES="$CHANGES  [notice] $POLICY sets secrets.allow_read_globs without varlock's .env.schema, which holds key names and never values: add \"**/.env.schema\" to it, or delete the list to use safe-ai-skill's default\n"
+          fi ;;
+      esac
+    fi
+  fi
+  # The kit's tier, in safe-ai-skill's own setting. Up to kit rule set 16 it lived only in
+  # security.json, which safe-ai-skill read; it reads no kit file now.
+  FW_SH="$TARGET_DIR/$CONFIG_NAME/bin/firewall.sh"
+  if [ ! -L "$TARGET_DIR/$POLICY" ] && [ ! -L "$TARGET_DIR/.safe-ai-skill" ] \
+     && [ -f "$FW_SH" ] && [ -f "$TARGET_DIR/$CONFIG_NAME/security.json" ]; then
+    if [ "$DRY_RUN" = true ]; then
+      if [ -f "$TARGET_DIR/$POLICY" ]; then
+        fw_out="$(bash "$FW_SH" policy --dry-run 2>/dev/null)" || fw_out=""
+        case "$fw_out" in
+          "policy: would "*)
+            CHANGES="$CHANGES  [would set] $POLICY: $(printf '%s' "$fw_out" | grep -oE 'tier: [a-z]+' | head -1), the kit's tier, for safe-ai-skill\n" ;;
+        esac
+      fi
+    else
+      fw_out="$(bash "$FW_SH" policy 2>/dev/null)" || fw_out=""
+      case "$fw_out" in
+        "policy: wrote "*|"policy: created "*)
+          CHANGES="$CHANGES  [set] $POLICY: $(printf '%s' "$fw_out" | grep -oE 'tier: [a-z]+' | head -1), the kit's tier, for safe-ai-skill\n" ;;
+        "policy: WARNING: "*) CHANGES="$CHANGES  [notice] ${fw_out#policy: WARNING: }\n" ;;
+      esac
+    fi
   fi
   # Enabled is not installed: Claude Code fetches a plugin from an external source only
   # when each user runs the install, so say so on every update until it is. An

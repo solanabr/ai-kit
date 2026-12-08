@@ -245,7 +245,8 @@
       "Bash(chmod -R 777 *)",
       "Bash(chown *)",
       "Bash(defaults *)",
-      "Edit(/.safe-ai-skill/**)"
+      "Edit(/.safe-ai-skill/**)",
+      "Edit(/.claude/security.json)"
     ]
   },
 
