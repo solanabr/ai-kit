@@ -7,6 +7,11 @@
 # this project's .claude/skills (each ext/ pack on its own) and let the agent read the
 # env templates (.env.example, .env.sample, .env.template, .env.dist, .env.schema).
 
+# safe-ai-skill's Solana rules: the on-chain gates (cluster resolution, mainnet asks and
+# denies, spend caps, grants) and its handling of the solana, spl-token and anchor CLIs.
+# They are off by default; this setting turns them on for this project.
+solana: on
+
 # Download-and-run (`curl … | sh`, `bash <(curl …)`) from a host outside safe-ai-skill's
 # installer list is denied instead of asked. The Anza installer still runs.
 supply_chain:

@@ -21,7 +21,7 @@ A plugin's `plugin.json` `settings` object honors only `agent` and `subagentStat
 **What is missing**
 
 - **The kit tier,** which lives in `.claude/security.json`, and the kit's own few rules (the hook-script deny, `chmod 777`, `chown`, `defaults`, the `.safe-ai-skill/` deny, Medium's `bash -c`, High's `.git/config` fence).
-- **safe-ai-skill's Solana rules, until you turn them on.** A kit project turns them on through its `security.json`, which a plugin install does not have. Put `solana: on` in `~/.safe-ai-skill/policy.yaml` (or the project's `.safe-ai-skill/policy.yaml`) to get the on-chain gates: cluster resolution, mainnet and irreversible actions, spend caps and grants. safe-ai-skill says so once, at the first session in a project that looks like Solana work. Key files, the wallet included, are protected either way.
+- **safe-ai-skill's Solana rules, until you turn them on.** They are a safe-ai-skill setting, off by default. A full install turns them on with `solana: on` in the project's `.safe-ai-skill/policy.yaml`, which a plugin install does not write. Put `solana: on` in `~/.safe-ai-skill/policy.yaml` (or the project's `.safe-ai-skill/policy.yaml`) to get the on-chain gates: cluster resolution, mainnet and irreversible actions, spend caps and grants. safe-ai-skill says so once, at the first session in a project that looks like Solana work. Key files, the wallet included, are protected either way.
 
 ## Grok Build
 

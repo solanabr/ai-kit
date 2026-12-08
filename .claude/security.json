@@ -10,7 +10,7 @@
     "high": "Medium plus, in safe-ai-skill: reads fenced to the project and the toolchain, the settings files and .mcp.json locked, mainnet writes, force push and gh pr merge denied, an irreversible action on a test cluster denied and every other test-cluster write asked, starting a workflow and retrying a command outside the sandbox asked, bash -c denied. The kit adds denies on the file tools' writes to .git/config and .git/hooks/. Interactive only."
   },
 
-  "_scope": "safe-ai-skill (a required plugin) enforces the tiers: its hooks, its permission rules and Claude Code's sandbox, with its Solana rules on in a kit project. The kit writes its allow list and the few denies above that safe-ai-skill has no counterpart for. Without safe-ai-skill installed and enabled there is no sandbox and no guard at all, and /firewall says so. What no tier can do: close egress for a local MCP server, which runs outside the sandbox. docs/firewall.md (Who enforces what) and safe-ai-skill's docs/tiers.md give every rule and the layer that enforces it.",
+  "_scope": "safe-ai-skill (a required plugin) enforces the tiers: its hooks, its permission rules and Claude Code's sandbox, with its Solana rules on through the kit's .safe-ai-skill/policy.yaml (solana: on). The kit writes its allow list and the few denies above that safe-ai-skill has no counterpart for. Without safe-ai-skill installed and enabled there is no sandbox and no guard at all, and /firewall says so. What no tier can do: close egress for a local MCP server, which runs outside the sandbox. docs/firewall.md (Who enforces what) and safe-ai-skill's docs/tiers.md give every rule and the layer that enforces it.",
 
   "enforced": {
     "tier": "relaxed",

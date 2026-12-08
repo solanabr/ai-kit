@@ -9,7 +9,8 @@ set -euo pipefail
 #
 # safe-ai-skill is the firewall: its hooks gate every tool call at the tier this file
 # names (raise-only: the kit cannot lower the user's own safe-ai-skill tier), its Solana
-# rules are on in a kit project, and it writes the Claude Code sandbox into
+# rules are on through the kit's .safe-ai-skill/policy.yaml (solana: on), and it writes
+# the Claude Code sandbox into
 # .claude/settings.local.json. What the kit writes here is its allow list and the few
 # denies safe-ai-skill has no counterpart for (see permissions.deny below). Since rule set
 # 17 the kit writes no sandbox key; an apply removes the ones an earlier rule set wrote.
@@ -541,8 +542,8 @@ ALLOW.insert(ALLOW.index(_GIT_ALLOW) + 1, ALLOW_GIT_SAFE_CONFIG)
 # ===========================================================================
 # safe-ai-skill is the firewall. Its hooks gate every command, file and MCP call, and it
 # writes the Claude Code sandbox and its own permission rules into the project's
-# .claude/settings.local.json; with the kit's .claude/security.json in the project its
-# Solana rules are on. Since rule set 17 the kit writes no sandbox key and none of the
+# .claude/settings.local.json; the kit's .safe-ai-skill/policy.yaml turns its Solana
+# rules on (solana: on). Since rule set 17 the kit writes no sandbox key and none of the
 # denies safe-ai-skill holds (credentials, histories, wrappers, destructive git, gh,
 # publishes, on-chain, MCP executors, the High asks), so a verdict the user chose there —
 # an ask, or no opinion at Off — is not overridden here by a stricter kit rule: a deny

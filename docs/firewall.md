@@ -1,6 +1,6 @@
 # Firewall tiers and safety gates
 
-The kit's firewall is [safe-ai-skill](https://github.com/solanabr/safe-ai-skill), a Claude Code plugin the kit requires and installs. It gates every command, file read and write, and MCP call; redacts keys and tokens from tool output; checks skill packs and MCP servers at session start; and writes [Claude Code's sandbox](https://code.claude.com/docs/en/sandboxing) into the project's `.claude/settings.local.json`. In a kit project its Solana rules are on: cluster resolution, mainnet and irreversible actions, spend caps and grants. The kit picks the tier per project, in `.claude/security.json`, and writes its allow list and a few rules of its own into `.claude/settings.json`.
+The kit's firewall is [safe-ai-skill](https://github.com/solanabr/safe-ai-skill), a Claude Code plugin the kit requires and installs. It gates every command, file read and write, and MCP call; redacts keys and tokens from tool output; checks skill packs and MCP servers at session start; and writes [Claude Code's sandbox](https://code.claude.com/docs/en/sandboxing) into the project's `.claude/settings.local.json`. Its Solana rules are a safe-ai-skill setting, off by default; the kit turns them on with `solana: on` in the project's `.safe-ai-skill/policy.yaml`: cluster resolution, mainnet and irreversible actions, spend caps and grants. The kit picks the tier per project, in `.claude/security.json`, and writes its allow list and a few rules of its own into `.claude/settings.json`.
 
 One tier is in force per project: **Off**, **Relaxed** (the default), **Medium** or **High**.
 
@@ -84,6 +84,7 @@ The kit pins safe-ai-skill in its own `stbr` marketplace. A plugin release reach
 
 **The project policy.** The full install writes `.safe-ai-skill/policy.yaml`, which safe-ai-skill merges over its default policy. A project policy can only tighten. The kit's sets:
 
+- `solana: on`: safe-ai-skill's Solana rules, a setting of its own that is off by default. The kit turns it on here; safe-ai-skill does not look for a kit project to decide it. Without the line (a plugin install, or a policy you edited without it), put `solana: on` in `~/.safe-ai-skill/policy.yaml` to turn them on for every project.
 - `supply_chain.exec_install_scripts: deny`: download-and-run (`curl … | sh`, `bash <(curl …)`) from a host outside safe-ai-skill's installer list is denied instead of asked. The Anza and rustup installers still run.
 - `secrets.deny_read_globs`: project keypairs (`**/*-keypair.json`), shell and REPL history, `~/.ssh`, the macOS keychain files, key containers (`.kdbx`, `.ppk`, `.p12`, `.pfx`, `.jks`, `.keystore`) and `~/.superstack/config.json`, on top of safe-ai-skill's own secret classes.
 

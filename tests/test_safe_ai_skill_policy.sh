@@ -39,8 +39,12 @@ if [ "$status" -eq 2 ]; then
   echo "  SKIP: no YAML parser (ruby or python3 with PyYAML) to parse $POLICY"
 else
   assert_eq "0" "$status" "$POLICY parses as YAML"
-  assert_eq "True" "$(printf '%s' "$JSON" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(sorted(d) == ["secrets", "supply_chain"] and d["supply_chain"] == {"exec_install_scripts": "deny"} and sorted(d["secrets"]) == ["deny_read_globs"])')" \
-    "It sets only supply_chain.exec_install_scripts, to deny, and secrets.deny_read_globs"
+  assert_eq "True" "$(printf '%s' "$JSON" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(sorted(d) == ["secrets", "solana", "supply_chain"] and d["supply_chain"] == {"exec_install_scripts": "deny"} and sorted(d["secrets"]) == ["deny_read_globs"])')" \
+    "It sets only solana, supply_chain.exec_install_scripts, to deny, and secrets.deny_read_globs"
+  # The kit turns safe-ai-skill's Solana rules on through this setting, not through
+  # safe-ai-skill detecting a kit project. YAML 1.1 reads the bare word as true.
+  assert_eq "True" "$(printf '%s' "$JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["solana"] in (True, "on"))')" \
+    "It turns on safe-ai-skill's Solana rules: solana: on"
   # A project list replaces the default's. safe-ai-skill keeps a default the project
   # leaves out, and says so at every session start, so the two defaults come first.
   DENY="$(printf '%s' "$JSON" | python3 -c 'import json, sys; print("\n".join(json.load(sys.stdin)["secrets"]["deny_read_globs"]))')"
@@ -99,13 +103,18 @@ assert_file_contains "$P4/$POLICY" "verify_skills_dirs: []" "update.sh keeps an 
 assert_contains "$OUT" "[notice] $POLICY was edited, so it was kept" "...and says so"
 assert_contains "$OUT" "lacks the kit's supply_chain.exec_install_scripts: deny or its secrets.deny_read_globs" "...naming the kit settings it lacks"
 assert_eq "" "$(printf '%s\n' "$OUT" | grep -F '.env.schema' || true)" "...and no .env.schema notice: without an allow list, the default one applies"
-printf 'supply_chain:\n  exec_install_scripts: deny\nsecrets:\n  allow_read_globs: ["**/.env.example"]\n  deny_read_globs: ["~/.ssh/**"]\n' > "$P4/$POLICY"
+assert_contains "$OUT" "It lacks the kit's solana: on" "...and the Solana notice: it does not set solana"
+printf 'solana: on\nsupply_chain:\n  exec_install_scripts: deny\nsecrets:\n  allow_read_globs: ["**/.env.example"]\n  deny_read_globs: ["~/.ssh/**"]\n' > "$P4/$POLICY"
 OUT="$(update_kit "$P4")"
 assert_contains "$OUT" 'add "**/.env.schema" to it' "An edited allow list without .env.schema gets the .env.schema notice"
-assert_eq "" "$(printf '%s\n' "$OUT" | grep -F "was edited, so it was kept" || true)" "...and no missing-settings notice: it keeps both"
+assert_eq "" "$(printf '%s\n' "$OUT" | grep -F "was edited, so it was kept" || true)" "...and no missing-settings notice: it keeps all three"
+printf 'solana: off\nsupply_chain:\n  exec_install_scripts: deny\nsecrets:\n  deny_read_globs: ["~/.ssh/**"]\n' > "$P4/$POLICY"
+OUT="$(update_kit "$P4")"
+assert_eq "" "$(printf '%s\n' "$OUT" | grep -F "$POLICY" || true)" "An edited policy that keeps the kit's settings, sets solana either way and has no allow list gets no notice"
 printf 'supply_chain:\n  exec_install_scripts: deny\nsecrets:\n  deny_read_globs: ["~/.ssh/**"]\n' > "$P4/$POLICY"
 OUT="$(update_kit "$P4")"
-assert_eq "" "$(printf '%s\n' "$OUT" | grep -F "$POLICY" || true)" "An edited policy that keeps the kit's settings and has no allow list gets no notice"
+assert_contains "$OUT" "It lacks the kit's solana: on" "An edited policy without solana gets the Solana notice"
+assert_eq "" "$(printf '%s\n' "$OUT" | grep -F "supply_chain.exec_install_scripts" || true)" "...and only that one, when it keeps the other settings"
 # An unedited copy of a version the kit shipped earlier is still kit-owned, so /update
 # refreshes it: how a later policy change reaches existing installs. Needs the old blob.
 if OLD_POLICY="$(git -C "$REPO_ROOT" cat-file -p 636f1003bb0228e11136f8d78c284d8ce3181eec 2>/dev/null)"; then

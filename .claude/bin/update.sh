@@ -1236,7 +1236,7 @@ PY
   # An install keeps the ones it has, because this only appends; the retire step after the
   # hooks/ copy removes their unmodified scripts, so those entries exit 0.
   # 5 -> 6: onchain-guard.sh and egress-guard.sh are retired the same way: safe-ai-skill's
-  # gates, with its Solana rules on in a kit project, cover what they did. The shipped block
+  # gates, with its Solana rules on through the kit's policy (solana: on), cover what they did. The shipped block
   # loses their two PreToolUse entries; the retire step removes their unmodified scripts.
   HOOK_SET_VERSION=6
   cat > "$TEMP_DIR/kit_hooks.py" <<'PY'
@@ -1652,7 +1652,7 @@ if [ "$CONFIG_NAME" = ".claude" ] && [ -n "$POLICY_SRC" ] && [ -f "$POLICY_SRC" 
     # Git blob ids, CRs stripped, of every earlier version of the policy in the kit's
     # history, PR branches included. A match is still kit-owned, so it takes this
     # version. tests/test_safe_ai_skill_policy.sh fails when a version is missing here.
-    SHIPPED_POLICY_BLOBS="190fceae262b77cd0429aa9132c204149ecc3475 636f1003bb0228e11136f8d78c284d8ce3181eec d6d72c40dc66d94aa9c6e2178c6fea35bedf49e7 2e5f558930f7f30b4f46b061ee34c6e3e91d7afe 2dae448693aac81d0caf55fd7bab13d67ada44bf"
+    SHIPPED_POLICY_BLOBS="190fceae262b77cd0429aa9132c204149ecc3475 636f1003bb0228e11136f8d78c284d8ce3181eec d6d72c40dc66d94aa9c6e2178c6fea35bedf49e7 2e5f558930f7f30b4f46b061ee34c6e3e91d7afe 2dae448693aac81d0caf55fd7bab13d67ada44bf dfa45c9f2e00c2eba85847cbe09310a615de29a5"
     pblob="$(tr -d '\r' < "$TARGET_DIR/$POLICY" | git hash-object --stdin 2>/dev/null)" || pblob=""
     case " $SHIPPED_POLICY_BLOBS " in
       *" ${pblob:-none} "*)
@@ -1669,6 +1669,10 @@ if [ "$CONFIG_NAME" = ".claude" ] && [ -n "$POLICY_SRC" ] && [ -f "$POLICY_SRC" 
         grep -qE '^[[:space:]]*exec_install_scripts:[[:space:]]*deny' "$TARGET_DIR/$POLICY" \
           && grep -qE '^[[:space:]]*deny_read_globs:' "$TARGET_DIR/$POLICY" \
           || CHANGES="$CHANGES  [notice] $POLICY was edited, so it was kept. It lacks the kit's supply_chain.exec_install_scripts: deny or its secrets.deny_read_globs (shell history, ~/.ssh, key containers): copy them from https://github.com/solanabr/ai-kit/blob/main/$POLICY\n"
+        # The kit turns safe-ai-skill's Solana rules on through this file. A policy that
+        # sets solana either way has made its choice.
+        grep -qE '^solana:' "$TARGET_DIR/$POLICY" \
+          || CHANGES="$CHANGES  [notice] $POLICY was edited, so it was kept. It lacks the kit's solana: on, which turns on safe-ai-skill's Solana rules (mainnet asks, spend caps, grants): add that line to it\n"
         if grep -qE '^[[:space:]]*allow_read_globs:' "$TARGET_DIR/$POLICY" && ! grep -qF '**/.env.schema' "$TARGET_DIR/$POLICY"; then
           CHANGES="$CHANGES  [notice] $POLICY sets secrets.allow_read_globs without varlock's .env.schema, which holds key names and never values: add \"**/.env.schema\" to it, or delete the list to use safe-ai-skill's default\n"
         fi ;;

@@ -154,7 +154,7 @@ import json
 print(' | '.join(json.load(open('$SETTINGS'))['permissions']['deny']))" 2>/dev/null)" \
   "permissions.deny is the kit's own Relaxed set and nothing else"
 # Irreversible on-chain actions and a transfer of SOL carry no rule: a rule cannot see the
-# cluster, so safe-ai-skill's Solana rules, on in a kit project, decide them.
+# cluster, so safe-ai-skill's Solana rules, on through the kit's policy, decide them.
 for r in "Bash(solana program set-upgrade-authority *--final*)" "Bash(solana program close *--bypass-warning*)" \
          "Bash(solana transfer *)" "Bash(spl-token burn *)"; do
   assert_rule deny "$r" no "permissions.deny leaves $r to safe-ai-skill"

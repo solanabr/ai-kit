@@ -217,7 +217,7 @@ Every pack, with its caveats (which ones move funds, need a key or send telemetr
 
 ### Security firewall: safe-ai-skill
 
-[safe-ai-skill](https://github.com/solanabr/safe-ai-skill) is the kit's firewall, a Claude Code plugin installed with it. In a kit project it runs with its Solana rules on. Its hooks:
+[safe-ai-skill](https://github.com/solanabr/safe-ai-skill) is the kit's firewall, a Claude Code plugin installed with it. The kit turns its Solana rules on with `solana: on` in the project's `.safe-ai-skill/policy.yaml`. Its hooks:
 
 - gate mainnet, value-moving and authority actions, in shell commands and in MCP tools such as Helius transfers, and hold transfers to spend caps;
 - block reads of keypairs, credential stores and shell history, and gate git, `gh`, publishing and data leaving the machine;
