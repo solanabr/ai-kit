@@ -45,7 +45,7 @@ opencode has no budget and truncates nothing, so every description it finds load
 
 ## safe-ai-skill on Codex and opencode
 
-The kit installs safe-ai-skill only as a Claude Code plugin, but safe-ai-skill also ships an experimental [Codex adapter](https://github.com/solanabr/safe-ai-skill/blob/v1.3.7/docs/adapters.md#codex-cli-adapter-experimental) and [opencode plugin](https://github.com/solanabr/safe-ai-skill/blob/v1.3.7/docs/adapters.md#opencode-plugin-experimental) that run its engine on those agents' tool calls: its on-chain, secrets, exfiltration, download-and-run and MCP gates on shell commands and MCP calls, and under opencode on the read and write tools too.
+The kit installs safe-ai-skill only as a Claude Code plugin, but safe-ai-skill also ships an experimental [Codex adapter](https://github.com/solanabr/safe-ai-skill/blob/v1.3.8/docs/adapters.md#codex-cli-adapter-experimental) and [opencode plugin](https://github.com/solanabr/safe-ai-skill/blob/v1.3.8/docs/adapters.md#opencode-plugin-experimental) that run its engine on those agents' tool calls: its on-chain, secrets, exfiltration, download-and-run and MCP gates on shell commands and MCP calls, and under opencode on the read and write tools too.
 
 - Both need its standalone CLI (its own `install.sh`), and every `ask` becomes a deny, because neither agent can prompt from a hook.
 - Codex still has no `Read` tool to gate, and opencode's `webfetch` is ungated.
