@@ -15,9 +15,9 @@ Never read `.env`: at every tier a value read into the transcript has already le
    ```
 2. See which keys are already set, by name only:
    ```bash
-   bash .claude/bin/env-keys.sh 2>/dev/null || echo "HELPER_UNAVAILABLE"
+   safe-ai-skill env keys 2>/dev/null || echo "HELPER_UNAVAILABLE"
    ```
-   It prints one `KEY set|empty` line per key and never a value. Skip keys it reports as `set` unless the user asks to replace one; for a replacement, print the edit for the user to make rather than rewriting the file. On `HELPER_UNAVAILABLE`, ask which keys they want to set instead of guessing.
+   It prints a header and one line per key, `set`, `empty` or `placeholder`, with the value's length and never a value. Skip keys it reports as `set` unless the user asks to replace one; for a replacement, print the edit for the user to make rather than rewriting the file. On `HELPER_UNAVAILABLE` (no `.env` yet, or safe-ai-skill missing), ask which keys they want to set instead of guessing.
 3. For each remaining key below, in order, ask the user to paste a value or say "skip". Append accepted values; leave skipped keys alone; never echo a value back.
    ```bash
    printf '%s=%s\n' "$NAME" "$VALUE" >> .env
@@ -37,7 +37,7 @@ Never read `.env`: at every tier a value read into the transcript has already le
    - `DFLOW_API_KEY`: DFlow order-flow integration skill (credentials from hello@dflow.net)
 
    Not an env key: the core `colosseum` skill signs in through its own helper, which keeps the credential in the OS store. If the user wants it working now, have them run `npx @colosseum-org/copilot-connect login` (Node 20+; `--device` where no browser can open) and check it with `status`. Never ask for a `COLOSSEUM_COPILOT_PAT` — that mechanism is retired.
-4. Ask which optional MCP servers to add; the default is none, since each one starts with every session. Print the command for each one the user picks, for them to run — `Bash(claude mcp add*)` is denied at every firewall tier: an MCP server runs outside the sandbox, so adding one is the user's call. Each adds the server for this user and project only; append `--scope project` only if the user wants to share it through `.mcp.json`.
+4. Ask which optional MCP servers to add; the default is none, since each one starts with every session. Print the command for each one the user picks, for them to run — safe-ai-skill refuses `claude mcp add` from Relaxed up: an MCP server runs outside the sandbox, so adding one is the user's call. Each adds the server for this user and project only; append `--scope project` only if the user wants to share it through `.mcp.json`.
    - Playwright, browser automation (needs a browser Playwright can launch): `claude mcp add playwright -- npx -y @playwright/mcp@latest --headless`
    - Chrome DevTools, real performance traces and Core Web Vitals off a running page: `claude mcp add chrome-devtools -- npx -y chrome-devtools-mcp@1.10.1`. Google's own server, published on npm. It drives a Chrome instance, so it reads and acts on whatever that browser can reach, including any session the user is signed into — offer it for performance work against a local dev server, not as a default extra. Pin the version as above rather than `@latest`, so an upstream change cannot alter what attaches.
    - Surfpool, local validator and mainnet-fork control: `claude mcp add surfpool -- surfpool mcp`. It needs the `surfpool` CLI on PATH; check with `command -v surfpool`, and if it is missing give the user the install command (`curl -sL https://run.surfpool.run/ | bash` or `brew install txtx/taps/surfpool`) rather than running it.

@@ -287,18 +287,84 @@ for r in recs:
 PY
 }
 
-# secrets-guard and fetch-exec-guard are retired: safe-ai-skill's gates cover what they
-# did, configured by .safe-ai-skill/policy.yaml. The copy above never deletes, so remove
-# each file here while it is byte-identical (CRs aside) to a version the kit shipped, as
-# rules/ is below. A copy the user edited stays, and the report says so. So does any
-# settings.json entry that runs one: the hook migration only appends, and an entry whose
-# script is gone exits 0. Where these hooks are live, they go only once safe-ai-skill is
-# enabled and installed for the project: until then they are what gates credential
-# reads and downloads there, so they stay, still running, and the report says why. In an
-# --agents install nothing runs them, unless .agents/ is .claude/ under another name.
-# Git blob ids of every version of these four files on the kit's main branch, as a full
+# The kit's guard hooks are retired: safe-ai-skill's gates cover what they did, configured
+# by .safe-ai-skill/policy.yaml. secrets-guard and fetch-exec-guard went first; onchain-guard
+# and egress-guard (with the awk they read, kit-code-size.awk among it) followed in hook
+# set 6. The copy above never deletes, so remove each file here while it is byte-identical
+# (CRs aside) to a version the kit shipped, as rules/ is below. A copy the user edited
+# stays, and the report says so. So does any settings.json entry that runs one: the hook
+# migration only appends, and an entry whose script is gone exits 0. Where these hooks are
+# live, they go only once safe-ai-skill is enabled and installed for the project: until
+# then they are the only guards there, so they stay, still running, and the report says
+# why. In an --agents install nothing runs them, unless .agents/ is .claude/ under another
+# name. Git blob ids of every version of these files on the kit's main branch, as a full
 # install has it and as an --agents install rewrote it to .agents/ paths:
-RETIRED_HOOK_BLOBS="2a5ebfb4bccad13937443cb143b685081b8145cb  fetch-exec-guard.awk
+RETIRED_HOOK_BLOBS="0721b48b636e61e6535b4380bc6cf34a01a944ae  egress-guard.awk
+191e448f9cef5a7a2bc86cee47818163027b01a3  egress-guard.awk
+274dae75c8505d37e6aad6ba55407dc51b572870  egress-guard.awk
+2aab1f9285385d54820dd3d2fe0f692aeb0cdcb6  egress-guard.awk
+3e913c5a2d412a40e711eaa9d7fdd8e75498ded3  egress-guard.awk
+45acd10af641e07976b0d8bb6999d1e9c88011ce  egress-guard.awk
+5f0ff3404dec1a6932950fea505c18bff34ce476  egress-guard.awk
+605f17a1928db040d4ff4ba170e475b0861d8ce9  egress-guard.awk
+60eefe731ab27b1e1260a816fdd72cf6203f1b36  egress-guard.awk
+68be6692e18b25578bada036b25ac317f8d2a230  egress-guard.awk
+6c0f9e1d41129522efff6b7f2f3aab0c3b8aca57  egress-guard.awk
+7819216d8aafe4a14e20514ef99720a1a4dfa2b2  egress-guard.awk
+7e10106b1be4abb1019841c7c35659273f3fc618  egress-guard.awk
+9459ef97889376c0a65e35e69c1003f421f2a7c5  egress-guard.awk
+94714b7bc73e347d43f6568f068c179a7b5fed3c  egress-guard.awk
+969a5b5508fb5c31cee1c7e2c1c54231d1502551  egress-guard.awk
+ae88051efda876642fd34389e28b35e4c9cd802f  egress-guard.awk
+b8c4298d85b43b849ac789fcc71086587d3008db  egress-guard.awk
+b97f55e80bd9b23efc207f152ee9eb1273e2d933  egress-guard.awk
+bfd78dd2ee2bad1c8c8b6fe426fb15e21b98ee14  egress-guard.awk
+c6727db7bf1f46bea41d000b18a4b06daa95fc4a  egress-guard.awk
+ce0ca8f4986164c1ad798ff2a96815687bb9b66e  egress-guard.awk
+d3299d0bdc7ec2c8bdb3c55e58f8f1290b7ae754  egress-guard.awk
+e3ce84c8ebfcb3cd771176673a682dedbe68257a  egress-guard.awk
+e6fdaa58eced82557b3a58de2f0295d9d2f5bf60  egress-guard.awk
+fd1fef22ea61db77172049bd017529bed6168863  egress-guard.awk
+fdcd0039630fd0026560ac7c84d795efa3fc1211  egress-guard.awk
+10a2efc0171c504bacb84e63910bd28b11b33fb0  egress-guard.sh
+169863dc71bc34c7bd27f49a5c31daa4908e3e34  egress-guard.sh
+19498f37fcaa29e2c11509df944b7ddd6e36765c  egress-guard.sh
+1aac9faa75d2590f15ccdff8c317f41ad4feccec  egress-guard.sh
+28d274dadb2f2573b589d083b2fb838823543ada  egress-guard.sh
+2ef6def0f96e81cd9786c5940ee38b025498e827  egress-guard.sh
+3c6e7896e5531e2d9fb1a622a1c8a87e0c545ed0  egress-guard.sh
+55c78e9af9845fc0226952ce9955f21dd8680e82  egress-guard.sh
+5a69aff8087c6342bdb5eb8fee1e9f27b1a7197d  egress-guard.sh
+5b8b4d33dd253b2bc7cc0d8efc40106a74faf983  egress-guard.sh
+605a19f5de6948539c73b76687d513ee058c1372  egress-guard.sh
+694112656f3904f293e4e7afbe78d30e1c4ed88b  egress-guard.sh
+7317adbe68547823890be3fb32e50aa64308eb7b  egress-guard.sh
+732740fae299e7045a115433313ac4e591adad28  egress-guard.sh
+74a9bb831bfc99ab729a79e156cc4f7b5db0cb20  egress-guard.sh
+7a7c4715a5f75151b0dd661ab6b5fd718cfe4ad7  egress-guard.sh
+8127d79f45aab18a7ba37f6799d3029406934f6e  egress-guard.sh
+8dd37af8d73795be62970cc86cf6f721dd2d038b  egress-guard.sh
+8ee2e2b157740451f541423ecc6ec98aae4e517a  egress-guard.sh
+9286e0bc0fd18b108e3c863eb8834ea09a77c6a4  egress-guard.sh
+95201772d546212d000930060caa4b1f81fb8f82  egress-guard.sh
+966139596befdbc2781f03f5856c5c3b89189724  egress-guard.sh
+9f4f087de98c7961fa1908d61c6fcbad83ece5de  egress-guard.sh
+a31501cda720a49cf130d6279eccbc87e741f643  egress-guard.sh
+b01e90bc8080ef05b61264b9609bd638d247ff34  egress-guard.sh
+b57f6065ef7005380ee721db1524c6e1e6188377  egress-guard.sh
+b7f05b1e46fdc64af135524530b6daf2c4b88f32  egress-guard.sh
+b85ff1f6cff4e7d234663f1478cdc3c681e6e599  egress-guard.sh
+bdd1b1ff8756d8aaf5dd2327f157c8967fcfc6db  egress-guard.sh
+c18da2cfdc8bee67a1900c852c46beb46ba4d48b  egress-guard.sh
+c1fbb9b7fcbf05725e239099a22f16cc89345727  egress-guard.sh
+ca2ce79307ab781cb710b78d886c64952a52c1f6  egress-guard.sh
+d4e8da956936b41d98c626ab70dfb6460850d5df  egress-guard.sh
+e776b6c4db48970de25d2169dd073aabaebff6ad  egress-guard.sh
+ec75e5007f2b9086e163c01825bef7941b09471a  egress-guard.sh
+f6eedda4d3f6b26ef7cf6c0547307713519c93a9  egress-guard.sh
+f72d8944e8b74d483bd121857efb2e74bfc32e17  egress-guard.sh
+fa6c114d2ef48e48cea8aa23e7ff6b1c8ba31fbf  egress-guard.sh
+2a5ebfb4bccad13937443cb143b685081b8145cb  fetch-exec-guard.awk
 489129713251c912963b92696340da54eb31b2c9  fetch-exec-guard.awk
 7d6193a3abc44d96c0393c5e52f198e88f665e4c  fetch-exec-guard.awk
 8c40dd63f9af393b4bbb86383dcd3beb18027b5c  fetch-exec-guard.awk
@@ -319,6 +385,67 @@ bdf1e4a3ceced1ee35eb39d39f9710d661c86006  fetch-exec-guard.sh
 cdc0840896e4894af0dc7101065a86cf071ef1ef  fetch-exec-guard.sh
 d996b5c30eb411cc71e4ce5c8189080a23f7c512  fetch-exec-guard.sh
 e6f2abe5d88210cf59a836e000adc88ead1640e9  fetch-exec-guard.sh
+049364a4592efe16e24d37e264a484740c7cf4b3  kit-code-size.awk
+0a207fde1a03b304249d655bcd185af7a99e21aa  kit-code-size.awk
+29a62bb48387b53fbefa6133a9e59442eadb7c1e  kit-code-size.awk
+d5c557b8c8ef1d992631712f6bbbbbcfc636f8f4  kit-code-size.awk
+f0d12c4156c68271b3fc201ef778c4c4d0d2f8dd  kit-code-size.awk
+f7cc2c7bc2dc515f4d1978e14c6017682a90bbf9  kit-code-size.awk
+2cd38387fabd5926b09f2ba9ec0a49f78e73b6d4  onchain-cluster.awk
+98d38ce40c73193d39ac1ffe1f06d6bb44b50e54  onchain-cluster.awk
+b982d4c920b7ad9693c77668074b0077def3967d  onchain-cluster.awk
+26922f9614c62afc8f084a95a4b42d298034459b  onchain-guard.awk
+3780017bf58107ffcf57aacee10ad2327199fb52  onchain-guard.awk
+38403fb0dbbf153c4f41cc1e77377f2ec8a22300  onchain-guard.awk
+3dca3b4b2736f076345075ab208559d4f503fca4  onchain-guard.awk
+5e6fde8927e7d62530dbad301ee7ab2e68df74a3  onchain-guard.awk
+9539c10c72e696a0abaac17d15e0db1fe4795f8c  onchain-guard.awk
+a3897841049399d3d3dfa0533fc79e2663a3df15  onchain-guard.awk
+ac908b6403154eb03360b9d11ad9858d54506fa1  onchain-guard.awk
+afb95dc06af0637f72ef166e758952a213984a97  onchain-guard.awk
+b30910871c4a4fb65dd36d0a1f2528d01c4ebdef  onchain-guard.awk
+be1a44d124aea3e5d21748997ee0b1b42cc9bf4b  onchain-guard.awk
+e6b74ef73eef8476637e7096fad577d59e658e11  onchain-guard.awk
+07f5e7b5c512488fca451c4b3043809f2ebcb5c3  onchain-guard.sh
+08ba1b6450d0b2b98d1c12bff6f6d03eed4be097  onchain-guard.sh
+0915f9de688eaf6652cb3d44107f713e9fe81f38  onchain-guard.sh
+12cca2b06b08bed45dad3e45a95a01ba1d441270  onchain-guard.sh
+187e47efe36da524ef80e886426dedd3c3391b7c  onchain-guard.sh
+1c10d3a508bed6e57bef88ff7816946af7aeb299  onchain-guard.sh
+1e088d340afbf61a9b8bffb285459c41385425b7  onchain-guard.sh
+1f1334dc237f583ea8f6188bad4b19bee0cceb5a  onchain-guard.sh
+2cd7e3d1142fcdded42c1bf8635e85a81a1f5f9c  onchain-guard.sh
+34263fdd8312c5835d27db2efc9829b7eb140447  onchain-guard.sh
+3884bf6c4a720dd41fce9418d7ebf13cdf79043b  onchain-guard.sh
+3ba4e369d30b0fb2e3308c0d92b97f69977ef70d  onchain-guard.sh
+480b98b3f3369a4fd1ee0f411aaca777550217cd  onchain-guard.sh
+521bb97cc9db1aaa7f79d61088221c99eea838a3  onchain-guard.sh
+5bab31b146fe517d58cd3333cb7ad57b1ced67fd  onchain-guard.sh
+619f62384c40ce939303f028fa48ca0ca1eea60f  onchain-guard.sh
+692f187fe4dd2284f5b0fe60ab32bed31399021a  onchain-guard.sh
+699cb0504b076ef53aae74019623bfef8fc87695  onchain-guard.sh
+6e5f211accffb44afbb100fe8c4472320a6931aa  onchain-guard.sh
+890a51cecc50d4e84fe24d7be649f9d45c10fdce  onchain-guard.sh
+89a5622649ac655e4dd74759236bc9db9fef003b  onchain-guard.sh
+93f458d07aedb365123df62ff0d47403b9189a40  onchain-guard.sh
+96d693741f604bc435eee3560389fbf953a86242  onchain-guard.sh
+96ed23b0f5e826e67876657aea2871f23a84c8f4  onchain-guard.sh
+9eb96de4662014f479a4aad66ab03dc1083471d8  onchain-guard.sh
+a3412f5437612f379857a609c2ea791f59815512  onchain-guard.sh
+a9fa63272cd82b368a3f9af97cf8bef00eadd9cc  onchain-guard.sh
+b1cd932aa95d68501a54c7ba618e2e05441ae6af  onchain-guard.sh
+c4eab7e124be3166e325c5bc66877766071446ca  onchain-guard.sh
+c53b906d859da1b2eec159c96c80a2f7bdc1a373  onchain-guard.sh
+c76e15f18b85b42712c9c79ccc0739ee1cbc4158  onchain-guard.sh
+c79d627cee541a2a6445a6725d25e3f67f34a914  onchain-guard.sh
+cc6aac53aa91ba6583e13ce8214d7adc281b9bfa  onchain-guard.sh
+d41f021fb17b114eccc9024fda66b0bcf34bdd5a  onchain-guard.sh
+e3cafdf916376fc9552007d4e6945a92fcc41ca7  onchain-guard.sh
+e6a2598c189bacea9ae09d6c7f82cf60349ad9d3  onchain-guard.sh
+f05dfe685f1fea97f32f16ac9d6e730560bae391  onchain-guard.sh
+f7b4030a892a399de69319f3be1a6381894cd751  onchain-guard.sh
+f9c9e165cd3a226c049b4bb914f45360ddd342c2  onchain-guard.sh
+fd9ad96171abfbcd80e9a0961bfee7234d62adf8  onchain-guard.sh
 00456ff6860d4cea71d74915b89aa28c5cde9249  secrets-guard.awk
 05b8bce5c5c5c80fa81a7f7aacd3c4cff7a5c233  secrets-guard.awk
 07e652851b325e30a0cba0ec9662bb7fbe02725d  secrets-guard.awk
@@ -377,7 +504,8 @@ if [ "$CONFIG_NAME" = ".claude" ] || { [ -d "$TARGET_DIR/.claude" ] && [ "$TARGE
   esac
 fi
 RETIRE_KEPT=""
-for f in secrets-guard.sh secrets-guard.awk fetch-exec-guard.sh fetch-exec-guard.awk; do
+for f in secrets-guard.sh secrets-guard.awk fetch-exec-guard.sh fetch-exec-guard.awk \
+  onchain-guard.sh onchain-guard.awk onchain-cluster.awk egress-guard.sh egress-guard.awk kit-code-size.awk; do
   OLD="$HOOKS_DST/$f"
   [ -f "$OLD" ] || continue
   if [ -L "$OLD" ]; then
@@ -403,7 +531,7 @@ for f in secrets-guard.sh secrets-guard.awk fetch-exec-guard.sh fetch-exec-guard
     CHANGES="$CHANGES  [notice] $CONFIG_NAME/hooks/$f was edited after install, so it was kept, and a settings.json entry naming it still runs it. The kit retired it: safe-ai-skill gates what it did. Delete it unless you still want it\n"
   fi
 done
-[ -z "$RETIRE_KEPT" ] || CHANGES="$CHANGES  [notice] kept $CONFIG_NAME/hooks/:$RETIRE_KEPT, still run from settings.json: $RETIRE_WHY, and until it runs these are what gates credential reads and downloads here. The kit retired them for safe-ai-skill: once it is installed and enabled, run the update again (from your own shell at High) and they go\n"
+[ -z "$RETIRE_KEPT" ] || CHANGES="$CHANGES  [notice] kept $CONFIG_NAME/hooks/:$RETIRE_KEPT, still run from settings.json: $RETIRE_WHY, and until it runs these are the only guards here. The kit retired them for safe-ai-skill: once it is installed and enabled, run the update again (from your own shell at High) and they go\n"
 
 # The kit no longer ships rules/. Its old rule files used `globs:`, which Claude Code
 # ignores, so they loaded into every session. Remove a copy only when it is
@@ -956,112 +1084,26 @@ elif [ ! -f "$TARGET_DIR/$CONFIG_NAME/security.json" ]; then
   CHANGES="$CHANGES  [skipped] firewall tier left unset (python3 or a writable temp dir not found)\n"
 fi
 
-# ── MCP gating: reach the two things an existing install cannot get otherwise ──
+# ── Rule-set and hook-set catch-up: what an existing install cannot get otherwise ──
 #
-# The hooks/ copy above already delivered the guard scripts, and `firewall.sh apply`
-# owns the permission block. Neither covers these two, so both need a migration here:
+# `firewall.sh apply` owns the permission block, and install.sh copies settings.json only
+# when it is absent, so an install that already has a security.json needs both of these:
 #
-#   1. The PreToolUse matcher lives in settings.json under `hooks`, which this script
-#      never overwrites and firewall.sh never manages. An install that keeps matcher
-#      "Bash" has the new MCP-aware guards on disk and nothing routing MCP calls into
-#      them -- the worst of the three states, because it looks configured.
-#   2. An install that already has a security.json is skipped by firewall_migrate.py
-#      above (correctly -- /firewall owns the tier from then on), so a change to the
-#      generated corpus never lands. enforced.ruleSetVersion is the record of which
-#      corpus was written; when it is behind the shipped one, re-apply the declared
-#      tier. That is the general mechanism, not an MCP special case.
+#   1. The rule-set catch-up. firewall_migrate.py above skips an install that already has
+#      a security.json (correctly -- /firewall owns the tier from then on), so a change to
+#      the generated corpus never lands. enforced.ruleSetVersion is the record of which
+#      corpus was written; when it is behind the shipped one, re-apply the declared tier.
+#   2. The kit hooks: a hook the kit added after a project was installed (below).
 #
 # Both are gated on content rather than a version window, so they are idempotent and a
 # user who edited either part is left alone.
 #
 # --agents installs are skipped for the same reason the tier migration skips them:
-# nothing under .agents/ reads a settings.json, so a matcher or a rule block there would
-# be weight that looks like protection. Codex takes its hooks from .codex/hooks.json.
-MCP_MATCHER='Bash|mcp__context-mode__.*'
+# nothing under .agents/ reads a settings.json, so a rule block there would be weight
+# that looks like protection. Codex takes its hooks from .codex/hooks.json.
 if [ "$CONFIG_NAME" != ".claude" ]; then
   :
 elif command -v python3 >/dev/null 2>&1 && [ -n "${TEMP_DIR:-}" ] && [ -d "$TEMP_DIR" ]; then
-  cat > "$TEMP_DIR/mcp_matcher.py" <<'PY'
-import json, os, sys, tempfile
-
-
-def write_text(path, text):
-    # mkstemp creates the scratch file itself (O_EXCL, random name), so a link a cloned
-    # repo plants at a fixed name beside the target cannot redirect the write. The new
-    # file keeps the target's mode, and a failed write leaves no scratch file behind.
-    try:
-        mode = os.stat(path).st_mode & 0o7777
-    except OSError:
-        um = os.umask(0)
-        os.umask(um)
-        mode = 0o666 & ~um
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix="." + os.path.basename(path) + ".")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
-        os.chmod(tmp, mode)
-        os.replace(tmp, path)  # atomic: same directory
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-
-dry_run, target, config, matcher = sys.argv[1] == "true", sys.argv[2], sys.argv[3], sys.argv[4]
-SETTINGS = os.path.join(target, config, "settings.json")
-
-# The guards the kit registers on Bash. An entry is rewritten only when its command names
-# one of them, so a Bash hook the user added keeps its own narrower matcher.
-GUARDS = ("onchain-guard.sh", "egress-guard.sh")
-
-if os.path.islink(SETTINGS):
-    sys.exit(0)
-try:
-    with open(SETTINGS, encoding="utf-8") as f:
-        data = json.load(f)
-except (OSError, ValueError):
-    sys.exit(0)
-if not isinstance(data, dict):
-    sys.exit(0)
-
-hooks = data.get("hooks")
-if not isinstance(hooks, dict):
-    sys.exit(0)
-entries = hooks.get("PreToolUse")
-if not isinstance(entries, list):
-    sys.exit(0)
-
-changed = 0
-for entry in entries:
-    if not isinstance(entry, dict) or entry.get("matcher") != "Bash":
-        continue
-    cmds = entry.get("hooks")
-    if not isinstance(cmds, list):
-        continue
-    if not any(
-        isinstance(h, dict) and any(g in (h.get("command") or "") for g in GUARDS)
-        for h in cmds
-    ):
-        continue
-    entry["matcher"] = matcher
-    changed += 1
-
-if not changed:
-    sys.exit(0)
-if not dry_run:
-    try:
-        write_text(SETTINGS, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-    except OSError as e:
-        print("  [skipped] %s/settings.json: could not write (%s)" % (config, e.strerror))
-        sys.exit(0)
-print("  [%s] %s/settings.json: %d PreToolUse matcher(s) now also match context-mode's"
-      " MCP tools, so the on-chain and egress guards see ctx_execute payloads"
-      % ("would update" if dry_run else "updated", config, changed))
-PY
-  MCPM="$(python3 "$TEMP_DIR/mcp_matcher.py" "$DRY_RUN" "$TARGET_DIR" "$CONFIG_NAME" "$MCP_MATCHER")" || MCPM=""
-  [ -z "$MCPM" ] || CHANGES="$CHANGES$MCPM\n"
-
   # Rule-set catch-up. Reads the shipped version out of the firewall.sh just copied in,
   # so there is one source for it and no literal here to drift.
   #
@@ -1193,7 +1235,10 @@ PY
   # what they did. Nothing is appended: the shipped block only loses their three entries.
   # An install keeps the ones it has, because this only appends; the retire step after the
   # hooks/ copy removes their unmodified scripts, so those entries exit 0.
-  HOOK_SET_VERSION=5
+  # 5 -> 6: onchain-guard.sh and egress-guard.sh are retired the same way: safe-ai-skill's
+  # gates, with its Solana rules on in a kit project, cover what they did. The shipped block
+  # loses their two PreToolUse entries; the retire step removes their unmodified scripts.
+  HOOK_SET_VERSION=6
   cat > "$TEMP_DIR/kit_hooks.py" <<'PY'
 import hashlib, json, os, re, sys, tempfile
 

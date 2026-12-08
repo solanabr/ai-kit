@@ -1,5 +1,7 @@
 # Agentic firewall — finished spec
 
+> **Superseded by rule set 17.** This is the design record of the kit's own firewall, rule sets 1 to 16: its permission rules, its sandbox block and its guard hooks. Since rule set 17 [safe-ai-skill](https://github.com/solanabr/safe-ai-skill) enforces the tiers: it writes the sandbox and gates every command, file and MCP call, and the kit writes only its allow list and the few denies in [docs/firewall.md](docs/firewall.md#permissions-and-safety-gates). The measurements below still explain why those rules exist; the rules themselves are safe-ai-skill's now.
+
 Four tiers (**Off / Relaxed / Medium / High**, default **Relaxed**) gating file access, destructive commands and egress. Policy approved by the maintainer 2026-10-02. Produced from four adversarial reviews plus direct verification in-session.
 
 ---

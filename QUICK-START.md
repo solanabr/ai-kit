@@ -262,7 +262,7 @@ your-project/
 │   │   └── deployment.md      # Deploy workflows
 │   ├── reports/           # /decide and /report pages (gitignored)
 │   ├── security.json      # Firewall tier in force (Relaxed by default)
-│   └── settings.json      # Permissions, sandbox and hooks, generated from the tier
+│   └── settings.json      # Permissions and hooks, generated from the tier
 ├── .mcp.json              # MCP servers
 ├── .safe-ai-skill/        # safe-ai-skill project policy
 ├── .env.schema            # varlock schema: key names and which are secret (commit it)
@@ -274,7 +274,7 @@ your-project/
 ## Customize
 
 - **Project context:** add a section to `CLAUDE.md` with what every session should know: program IDs, the main token mint, patterns specific to this project.
-- **Permissions:** `/firewall <tier>` switches tier; restart Claude Code to apply it. The permission and sandbox block in `.claude/settings.json` is regenerated from the tier, so put your own rules in `.claude/settings.local.json`, which `/update` never touches.
+- **Permissions:** `/firewall <tier>` switches tier. safe-ai-skill, the kit's firewall, follows it at once; the kit's permission block in `.claude/settings.json` is regenerated from the tier and applies from the next session. Put your own rules in `.claude/settings.local.json`, which `/update` never touches and safe-ai-skill keeps.
 - **API keys:** `/setup-mcp`, or edit `.env`. To keep keys in a secret manager, use [varlock](docs/configuration.md#secrets-with-varlock) with the installed `.env.schema`.
 
 ## Update

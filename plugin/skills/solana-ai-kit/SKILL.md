@@ -47,7 +47,7 @@ For Jupiter, Metaplex, Helius, MagicBlock and Alchemy the official skill repos a
 
 ### Option B: full install (recommended for project teams)
 
-Run the installer in your project to get what the plugin can't carry: the core external skill packs (extensions install on demand with `/add-skill`), the project CLAUDE.md, and the curated permissions and sandbox policy.
+Run the installer in your project to get what the plugin can't carry: the core external skill packs (extensions install on demand with `/add-skill`), the project CLAUDE.md, and the firewall tier, which turns safe-ai-skill's Solana rules and sandbox on for the project.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/solanabr/ai-kit/main/install.sh | bash

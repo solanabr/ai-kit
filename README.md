@@ -28,7 +28,7 @@ Run it from your project's root. Browse every agent, command and skill pack on t
 | **Decision and report pages** | The calls only you can make come as a [local page with buttons](#decision-and-report-pages); research and review results come as a linked report |
 | **Skill packs** | Solana Foundation, Colosseum, Jupiter, Metaplex, MagicBlock, Helius, Circle and more, each pinned to a reviewed commit. Four install by default; [add the rest](#skill-packs) when a task needs them |
 | **4 MCP servers** | Helius (on-chain data), solana-dev (official Solana docs), Context7 (library docs), context-mode (keeps large output out of context). [Opt-in servers](docs/configuration.md#optional-mcp-servers) |
-| **Security** | [safe-ai-skill](#security-firewall-safe-ai-skill) gates mainnet, value-moving and authority actions and blocks reads of keys and credential stores; [firewall tiers](#firewall-tiers) set what the agent can read, write and run |
+| **Security** | [safe-ai-skill](#security-firewall-safe-ai-skill) is the firewall: it gates mainnet, value-moving and authority actions, blocks reads of keys and credential stores and runs Claude Code's sandbox; [firewall tiers](#firewall-tiers) set what the agent can read, write and run |
 | **Memory and code intelligence** | Recommended plugins you add after install: memsearch keeps decisions across sessions, and language servers let the agent navigate code through the compiler |
 
 ## Quick start
@@ -217,29 +217,28 @@ Every pack, with its caveats (which ones move funds, need a key or send telemetr
 
 ### Security firewall: safe-ai-skill
 
-[safe-ai-skill](https://github.com/solanabr/safe-ai-skill) is the kit's security plugin, installed with it. Its hooks:
+[safe-ai-skill](https://github.com/solanabr/safe-ai-skill) is the kit's firewall, a Claude Code plugin installed with it. In a kit project it runs with its Solana rules on. Its hooks:
 
 - gate mainnet, value-moving and authority actions, in shell commands and in MCP tools such as Helius transfers, and hold transfers to spend caps;
-- block reads of keypairs, credential stores and shell history;
+- block reads of keypairs, credential stores and shell history, and gate git, `gh`, publishing and data leaving the machine;
+- turn on Claude Code's sandbox at the project's tier, and keep it up;
 - pin installed skill packs and MCP servers at session start, and block a pack whose files changed until you run `safe-ai-skill verify approve <pack>` in your own terminal (`/update` prints the exact command).
 
-The kit pins safe-ai-skill **1.3.4** (commit `8920686b`), and `/update` moves an installed plugin when the kit moves the pin. `/doctor` reports whether it is installed. Some rules live only in this plugin, so turning it off drops them: [what only safe-ai-skill enforces](docs/firewall.md#what-only-safe-ai-skill-enforces), plus [installing it, turning it off and its project policy](docs/firewall.md#safe-ai-skill-install-policy-and-opting-out).
+The kit pins safe-ai-skill **1.3.7** (commit `d527bbfb`), and `/update` moves an installed plugin when the kit moves the pin. `/firewall` and `/doctor` say whether it is installed: without it the project has no sandbox and no guard. [Installing it, turning it off and its project policy](docs/firewall.md#safe-ai-skill-install-policy-and-opting-out).
 
 ### Firewall tiers
 
-One tier is in force per project; **Relaxed** is the default, and the right choice if you are unsure. `/firewall` shows the tier and `/firewall <tier>` switches it; restart Claude Code to apply the change.
-
-On mainnet every tier refuses a transfer of SOL and the irreversible on-chain commands (`--final`, `program-v4 finalize`, `spl-token authorize --disable`, a burn). Every tier also refuses a recursive `rm` aimed at a root, home or project directory, and keeps keys and credential stores out of the Read tool.
+One tier is in force per project; **Relaxed** is the default, and the right choice if you are unsure. `/firewall` shows the tier and `/firewall <tier>` switches it. safe-ai-skill follows a raise at once; the kit's own permission rules apply from the next session. A kit tier never lowers safe-ai-skill below the tier you set for it yourself.
 
 | Tier | Use it for | Reads blocked | On-chain and destructive |
 |------|------------|---------------|--------------------------|
-| **Off** | A container or throwaway VM | Only keys and credential stores, through the Read tool; no sandbox | Only the every-tier refusals, such as `--final` on mainnet; safe-ai-skill still asks on mainnet |
-| **Relaxed** (default) | Local development | SSH and GPG keys, the default wallet, cloud and registry tokens, browser profiles, shell history. The project's `.env` stays readable | On-chain writes ask on mainnet, and run on devnet, testnet and a local validator; `kill -1` refused |
-| **Medium** | Reading code you did not write | Relaxed's, plus all wallet files, session transcripts, and `gh` and cloud CLI credentials | Every on-chain write asks, and transfers of SOL and irreversible commands are refused on every cluster. `gh api`, `kill -9`, `docker system prune` and publishing denied |
-| **High** | A repo you distrust, or a machine with production credentials | Everything outside the working directory and toolchain, and `.env` | As Medium, plus mainnet writes, force push and `gh pr merge` denied; `git rebase` asks |
-| **Maintainer** | This kit's own repository, nothing else | As Relaxed | As Relaxed: `--final` refused on mainnet, where other writes ask |
+| **Off** | A container or throwaway VM | safe-ai-skill's, at the tier you set for it (Relaxed unless you changed it) | safe-ai-skill's, at the tier you set for it; the kit adds no rule |
+| **Relaxed** (default) | Local development | Keys, wallets, credential stores, shell history and production env files. The project's `.env` stays readable | Through safe-ai-skill: on mainnet, SOL transfers and what cannot be undone are refused and other writes ask; devnet, testnet and a local validator run. The kit adds denies on `chmod 777`, `chown` and `defaults` |
+| **Medium** | Reading code you did not write | Relaxed's, plus the project's `.env` and the wallet files for sandboxed commands | Through safe-ai-skill: publishing, kills and container removal denied, force push and merging a pull request ask. The kit adds a `bash -c` deny |
+| **High** | A repo you distrust, or a machine with production credentials | Everything outside the working directory and toolchain, and `.env` | Through safe-ai-skill: mainnet writes, force push and merging a pull request denied, and every test-cluster write asks. The kit adds denies on the file tools' writes to `.git/config` and `.git/hooks` |
+| **Maintainer** | This kit's own repository, nothing else | As Relaxed | As Relaxed, through safe-ai-skill, with the kit's hook scripts and its safe-ai-skill policy editable |
 
-Below High the agent can edit your `.claude/settings.json` and `.mcp.json`, since they are your own configuration; High locks them too. The guard hooks and safe-ai-skill's policy are locked at every tier. Each tier in detail, and what no tier protects against: [docs/firewall.md](docs/firewall.md#the-tiers-in-detail).
+High locks your `.claude/settings.json`, `.claude/security.json` and `.mcp.json`; below High they are your own configuration. The kit's hook scripts are locked at every tier, and its safe-ai-skill policy from Relaxed up. Each tier in detail, and what no tier protects against: [docs/firewall.md](docs/firewall.md#the-tiers-in-detail).
 
 ## Other ways to install
 
@@ -270,7 +269,7 @@ Already installed? `/update` pulls the latest release. The installer gitignores 
 | [design.md](docs/design.md) | Why the always-on context is small, and the stack the kit assumes |
 | [repo-structure.md](docs/repo-structure.md) | Repository layout, scripts, the GitHub Action, contribution workflow |
 
-Also: [QUICK-START.md](QUICK-START.md), the two-minute version with usage examples; [FIREWALL-SPEC.md](FIREWALL-SPEC.md), the evidence behind each firewall rule; and the [CHANGELOG](.claude/CHANGELOG.md).
+Also: [QUICK-START.md](QUICK-START.md), the two-minute version with usage examples; [FIREWALL-SPEC.md](FIREWALL-SPEC.md), the design record of the kit's own firewall up to rule set 16; and the [CHANGELOG](.claude/CHANGELOG.md).
 
 ## License
 
