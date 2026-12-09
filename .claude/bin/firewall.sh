@@ -50,10 +50,12 @@ Usage: firewall.sh <show|apply|policy> [off|relaxed|medium|high|maintainer] [--d
   apply   Regenerate the kit-owned permissions block for a tier, record it in
           .claude/security.json, and write it into safe-ai-skill's own setting, the
           tier: line of .safe-ai-skill/policy.yaml.
-          With no tier, applies the tier declared in .claude/security.json.
+          With no tier, applies the tier declared in .claude/security.json, and keeps
+          a higher tier the policy names: only an apply that names its tier lowers it.
   policy  Write the declared tier into .safe-ai-skill/policy.yaml only, with the kit's
           solana: on where the file sets no solana (/update and install.sh run it).
-          Takes no tier. Exits 3 when it could not write the file (WARNING).
+          Keeps a higher tier the file names. Takes no tier. Exits 3 when it could
+          not write the file (WARNING).
 
   maintainer  Relaxed minus the denies that stop work on the kit itself. Only for a
               checkout of the solana-ai-kit repository; refused anywhere else.
@@ -2045,17 +2047,38 @@ def policy_named():
     return TIER_WORDS.get(word, word or None), None
 
 
-def choose_tier(named, want):
-    """The tier the sync writes: the kit's, whichever way that moves the line. A raise-only
-    sync would return the higher of `named` and `want` here."""
-    return want
+# safe-ai-skill's tiers in order. It never runs below relaxed, so the kit's Off (no line)
+# ranks as relaxed, and removing a tier: relaxed at Off lowers nothing. A word it does not
+# know ranks lowest.
+TIER_RANK = {"relaxed": 1, "medium": 2, "high": 3}
 
 
-def policy_plan(tier, add_solana=False):
+def rank(tier):
+    return 1 if tier is None else TIER_RANK.get(tier, 0)
+
+
+def choose_tier(named, want, lower):
+    """The tier the policy ends with: the kit's, or a higher one the file already names.
+    Only an apply that names its tier (/firewall <tier>) moves the line down: install,
+    /update and a bare apply never lower safe-ai-skill's tier, so a team's tier: high or
+    one the user set by hand outlives them, and so does a security.json lowered behind
+    the user's back."""
+    if lower or rank(want) >= rank(named):
+        return want
+    return named
+
+
+def kept_note(named, tier):
+    return ("%s keeps tier %s, above the kit's %s. Only firewall.sh apply %s lowers it"
+            % (POLICY_REL, named, tier, tier))
+
+
+def policy_plan(tier, add_solana=False, lower=False):
     """(new text or None, what to say or None) for writing `tier` into the policy, and
-    solana: on where the file sets no solana when `add_solana`. What to say starts with a
-    verb in the past tense (policy_dry() turns it into a plan) or with WARNING: when the
-    kit cannot write the file; then the text is None."""
+    solana: on where the file sets no solana when `add_solana`. A higher tier the file
+    names stays, line and all, unless `lower`. What to say starts with a verb in the past
+    tense (policy_dry() turns it into a plan) or with WARNING: when the kit cannot write
+    the file; then the text is None."""
     want = policy_tier(tier)
     fix = ("set tier: %s in it yourself" % want) if want else "remove its tier: line yourself"
     if policy_linked():
@@ -2076,7 +2099,9 @@ def policy_plan(tier, add_solana=False):
     shape = policy_shape(text)
     if shape:
         return None, "WARNING: %s %s, so the kit wrote no tier there; %s" % (POLICY_REL, shape, fix)
-    target = choose_tier(policy_named()[0], want)
+    named = policy_named()[0]
+    target = choose_tier(named, want, lower)
+    keep = target != want
     eol = "\r\n" if "\r\n" in text else "\n"
     out, found, cont, held = [], False, False, []
     for line in text.splitlines(True):
@@ -2093,6 +2118,11 @@ def policy_plan(tier, add_solana=False):
         out.extend(held)
         held = []
         if POLICY_TIER_LINE.match(body):
+            if keep:
+                # The higher tier stays as the file spells it: policy_named() found one key.
+                out.append(line)
+                found = True
+                continue
             # One top-level key: a second tier line would make safe-ai-skill drop the file.
             if target and not found:
                 out.append("tier: %s" % target + line[len(body):])
@@ -2114,7 +2144,7 @@ def policy_plan(tier, add_solana=False):
         add("solana: on")
     new = "".join(out)
     if new == text:
-        return None, None
+        return None, (kept_note(named, tier) if keep else None)
     before, after = top_keys(text), top_keys(new)
     if ([k for k in after if k not in ("tier", "solana")] != [k for k in before if k not in ("tier", "solana")]
             or after.count("tier") != (1 if target else 0)
@@ -2125,6 +2155,9 @@ def policy_plan(tier, add_solana=False):
     removed = tier_changed and not target
     if wrote:
         note = "wrote %s into %s" % (" and ".join(wrote), POLICY_REL)
+        if keep:
+            # No "tier: <word>" here: /update reads that as a tier it set.
+            return new, note + " (its tier stays %s, above the kit's %s)" % (named, tier)
         return new, note + (" and removed its tier (%s)" % OFF_NOTE if removed else "")
     return new, "removed the tier from %s (%s)" % (POLICY_REL, OFF_NOTE)
 
@@ -2204,7 +2237,10 @@ if MODE == "show":
         print("drift         : declared '%s' has not been applied; run: firewall.sh apply" % declared)
     if recorded - live:
         print("drift         : settings.json lost rules the last apply wrote; re-apply")
-    if declared and (problem or named != policy_tier(declared)):
+    higher = not problem and named is not None and rank(named) > rank(policy_tier(declared))
+    if declared and higher:
+        print("note          : %s" % kept_note(named, declared))
+    elif declared and (problem or named != policy_tier(declared)):
         _, plan_note = policy_plan(declared, add_solana=True)
         how = (plan_note[len("WARNING: "):] if plan_note and plan_note.startswith("WARNING: ")
                else "run: firewall.sh policy")
@@ -2308,7 +2344,9 @@ def removable(path, entry):
     return entry in recorded_ids and kit_owned(owned, path, entry, True)
 
 
-policy_text, policy_note = (None, None) if NO_POLICY else policy_plan(tier)
+# An apply that names its tier is the user's /firewall <tier>, the one way to lower the
+# policy's tier. install.sh passes its tier with --no-policy and then runs policy.
+policy_text, policy_note = (None, None) if NO_POLICY else policy_plan(tier, lower=bool(TIER_ARG))
 # Checked before anything is written, so a policy that cannot take the tier leaves
 # settings.json, security.json and the policy as they were, not two of them moved.
 if policy_text is not None and not DRY and policy_unwritable():

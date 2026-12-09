@@ -19,7 +19,7 @@ Report the declared tier, the enforced tier, whether they agree, the recorded ru
 
 ## Switch — `/firewall <tier>`
 
-1. `bash .claude/bin/firewall.sh apply <tier>` — it records the tier in `.claude/security.json`, writes it into the `tier:` line of `.safe-ai-skill/policy.yaml`, and replaces the kit's generated `permissions` block in `.claude/settings.json`. Write none of these files yourself: the kit refuses edits of `security.json` and `.safe-ai-skill/`, safe-ai-skill asks before a write that lowers the project's tier, and at `high` the settings files are locked.
+1. `bash .claude/bin/firewall.sh apply <tier>` — it records the tier in `.claude/security.json`, writes it into the `tier:` line of `.safe-ai-skill/policy.yaml` (the only command that lowers that line; install and `/update` keep a higher one), and replaces the kit's generated `permissions` block in `.claude/settings.json`. Write none of these files yourself: the kit refuses edits of `security.json` and `.safe-ai-skill/`, safe-ai-skill asks before a write that lowers the project's tier, and at `high` the settings files are locked.
 2. Report the script's change list and any `note:` or `WARNING:` lines, and say when each half takes effect (above).
 
 ## Guardrails

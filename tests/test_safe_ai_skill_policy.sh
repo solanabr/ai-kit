@@ -249,6 +249,53 @@ OUT="$(update_kit "$P8")"
 assert_contains "$OUT" "is not in the block form the kit edits" "update.sh names a policy form it cannot write into"
 assert_eq '{"solana": "on", "tier": "medium"}' "$(cat "$P8/$POLICY")" "...and leaves it as it was"
 
+echo "[the tier line: only /firewall <tier> lowers it]"
+# install.sh, /update and a bare apply keep a higher tier the policy names (a team's, one
+# set by hand, or one a security.json lowered behind the user's back would drop): only an
+# apply that names its tier moves the line down.
+sec_tier() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["tier"])' "$1/.claude/security.json"; }
+set_sec_tier() {
+  python3 -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["tier"] = sys.argv[2]; open(p, "w").write(json.dumps(d, indent=2) + "\n")' \
+    "$1/.claude/security.json" "$2"
+}
+P9="$(new_project teamhigh)"
+mkdir -p "$P9/.safe-ai-skill" && printf '# our team policy\ntier: high\nsolana: on\n' > "$P9/$POLICY"
+SOLANA_AI_KIT_LOCAL_SRC="$REPO_ROOT" bash "$REPO_ROOT/install.sh" --no-safe-ai-skill "$P9" > "$TEMP_DIR/teamhigh.log" 2>&1 || true
+assert_eq "high" "$(sec_tier "$P9")" "install.sh into a project whose policy says tier: high starts the kit at high"
+assert_eq "$(printf '# our team policy\ntier: high\nsolana: on')" "$(cat "$P9/$POLICY")" "...and leaves the team's policy as it was"
+assert_contains "$(cat "$TEMP_DIR/teamhigh.log")" "Firewall tier high, the tier $POLICY already names" "...and says so"
+P10="$(new_project teamhigh-explicit)"
+mkdir -p "$P10/.safe-ai-skill" && printf '# our team policy\ntier: high\nsolana: on\n' > "$P10/$POLICY"
+SOLANA_AI_KIT_LOCAL_SRC="$REPO_ROOT" bash "$REPO_ROOT/install.sh" --no-safe-ai-skill --tier=relaxed "$P10" > "$TEMP_DIR/teamhigh2.log" 2>&1 || true
+assert_eq "relaxed" "$(sec_tier "$P10")" "install.sh --tier=relaxed there gives the kit relaxed"
+assert_eq "tier: high" "$(grep '^tier' "$P10/$POLICY")" "...and keeps the policy's tier: high"
+assert_contains "$(cat "$TEMP_DIR/teamhigh2.log")" "$POLICY keeps tier high, above the kit's relaxed" "...and says how to lower it"
+OUT="$(update_kit "$P10")"
+assert_eq "tier: high" "$(grep '^tier' "$P10/$POLICY")" "update.sh keeps a tier: high above the kit's relaxed"
+assert_eq "" "$(printf '%s\n' "$OUT" | grep -F "[set] $POLICY" || true)" "...and reports no tier set"
+OUT="$(cd "$P10" && bash .claude/bin/firewall.sh policy 2>&1)"; rc=$?
+assert_eq "0" "$rc" "firewall.sh policy keeps it too, with status 0"
+assert_contains "$OUT" "keeps tier high, above the kit's relaxed. Only firewall.sh apply relaxed lowers it" "...and says so"
+OUT="$(cd "$P10" && bash .claude/bin/firewall.sh apply 2>&1)"
+assert_eq "tier: high" "$(grep '^tier' "$P10/$POLICY")" "a bare firewall.sh apply keeps it"
+OUT="$(cd "$P10" && bash .claude/bin/firewall.sh show 2>&1)"
+assert_contains "$OUT" "note          : $POLICY keeps tier high" "firewall.sh show notes it, not as drift"
+assert_eq "" "$(printf '%s\n' "$OUT" | grep -F 'drift' || true)" "...with no drift line"
+OUT="$(cd "$P10" && bash .claude/bin/firewall.sh apply relaxed 2>&1)"
+assert_eq "tier: relaxed" "$(grep '^tier' "$P10/$POLICY")" "firewall.sh apply relaxed, naming its tier, lowers it"
+# A security.json lowered by hand or by a script: /update does not carry that into the policy.
+P11="$(new_project lowered)"
+install_kit --tier=high "$P11"
+set_sec_tier "$P11" off
+OUT="$(update_kit "$P11")"
+assert_eq "tier: high" "$(grep '^tier' "$P11/$POLICY")" "update.sh does not lower the policy after security.json was lowered to off"
+# Raising still works: a policy at medium under a kit at high goes to high.
+sed -i.bak 's/^tier:.*/tier: medium/' "$P11/$POLICY" && rm -f "$P11/$POLICY.bak"
+set_sec_tier "$P11" high
+OUT="$(update_kit "$P11")"
+assert_eq "tier: high" "$(grep '^tier' "$P11/$POLICY")" "update.sh raises a policy at medium to the kit's high"
+assert_contains "$OUT" "[set] $POLICY: tier: high" "...and says so"
+
 # update.sh's list of earlier policy versions is pasted by hand. Every version the file
 # has had in the kit's history must be on it, or an unedited copy of the missing one
 # would be kept as if the user had edited it. Extra entries are harmless: a squash merge

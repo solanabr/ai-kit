@@ -468,14 +468,30 @@ with open(sys.argv[1], "w", encoding="utf-8") as f:
 # Contract: `firewall.sh apply [<tier>]` regenerates the block in settings.json.
 # The tier is already recorded, so the bare form is equivalent; both spellings are
 # tried rather than letting a naming difference leave a fresh install unprotected.
+# --no-policy: an apply that names its tier may lower safe-ai-skill's, and install never
+# does; firewall.sh policy below writes it, keeping a higher tier the file names.
 run_firewall_apply() {
-  (cd "$TARGET_DIR" && CLAUDE_PROJECT_DIR="$TARGET_DIR" bash "$FIREWALL_SH" apply "$TIER" >/dev/null 2>&1) \
-    || (cd "$TARGET_DIR" && CLAUDE_PROJECT_DIR="$TARGET_DIR" bash "$FIREWALL_SH" apply >/dev/null 2>&1) \
-    || (cd "$TARGET_DIR" && CLAUDE_PROJECT_DIR="$TARGET_DIR" bash "$FIREWALL_SH" set "$TIER" >/dev/null 2>&1)
+  (cd "$TARGET_DIR" && CLAUDE_PROJECT_DIR="$TARGET_DIR" bash "$FIREWALL_SH" apply "$TIER" --no-policy >/dev/null 2>&1) \
+    || (cd "$TARGET_DIR" && CLAUDE_PROJECT_DIR="$TARGET_DIR" bash "$FIREWALL_SH" apply --no-policy >/dev/null 2>&1) \
+    || (cd "$TARGET_DIR" && CLAUDE_PROJECT_DIR="$TARGET_DIR" bash "$FIREWALL_SH" set "$TIER" --no-policy >/dev/null 2>&1)
 }
+
+tier_rank() { case "$1" in medium) echo 2 ;; high) echo 3 ;; *) echo 1 ;; esac; }  # safe-ai-skill never runs below relaxed
+# The tier the project's safe-ai-skill policy already names (a team's, or one set by hand),
+# as firewall.sh reads it; empty for none.
+POLICY_TIER=""
+if [ -f "$FIREWALL_SH" ]; then
+  POLICY_TIER="$(cd "$TARGET_DIR" && bash "$FIREWALL_SH" show 2>/dev/null \
+    | sed -nE 's/^its tier +: (relaxed|medium|high) .*/\1/p' | head -1)" || POLICY_TIER=""
+fi
 
 APPLY_FIREWALL=false
 if [ ! -f "$SECURITY_JSON" ]; then
+  # A project whose policy names a higher tier starts the kit there.
+  if [ "$TIER_EXPLICIT" = false ] && [ "$(tier_rank "$POLICY_TIER")" -gt "$(tier_rank "$TIER")" ]; then
+    TIER="$POLICY_TIER"
+    ok "Firewall tier $TIER, the tier $POLICY already names"
+  fi
   if [ -f "$TEMP_DIR/repo/.claude/security.json" ]; then
     cp "$TEMP_DIR/repo/.claude/security.json" "$SECURITY_JSON"
   else
@@ -516,6 +532,8 @@ if [ -f "$FIREWALL_SH" ] && [ -f "$SECURITY_JSON" ]; then
   if ! POLICY_OUT="$(cd "$TARGET_DIR" && bash "$FIREWALL_SH" policy 2>&1)"; then
     POLICY_WHY="$(printf '%s\n' "$POLICY_OUT" | sed -n 's/^policy: WARNING: //p' | head -1)"
     warn "safe-ai-skill does not have the kit's tier ($TIER): ${POLICY_WHY:-firewall.sh could not write it into $POLICY (python3 missing?). Run /firewall $TIER}"
+  elif [ "$(tier_rank "$POLICY_TIER")" -gt "$(tier_rank "$TIER")" ]; then
+    warn "$POLICY keeps tier $POLICY_TIER, above the kit's $TIER: install never lowers safe-ai-skill's tier. To lower it too: /firewall $TIER"
   fi
 fi
 fi  # AGENTS_ONLY
