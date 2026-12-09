@@ -1197,7 +1197,7 @@ cp "$FIREWALL" "$PT/.claude/bin/firewall.sh"
 PTP="$PT/.safe-ai-skill/policy.yaml"
 fw_pt() { (cd "$PT" && CLAUDE_CONFIG_DIR="$CC" bash .claude/bin/firewall.sh "$@") 2>&1; }
 OUT="$(fw_pt apply medium --dry-run)"
-assert_contains "$OUT" "dry run: would create .safe-ai-skill/policy.yaml with tier: medium" "a dry run names the policy it would create"
+assert_contains "$OUT" "dry run: policy: would create .safe-ai-skill/policy.yaml with tier: medium" "a dry run names the policy it would create"
 assert_file_not_exists "$PTP" "...and writes none"
 OUT="$(fw_pt apply medium)"
 assert_contains "$OUT" "created .safe-ai-skill/policy.yaml with tier: medium" "apply creates the policy where it is missing"
@@ -1211,11 +1211,11 @@ assert_contains "$(fw_pt show)" "its tier      : high (.safe-ai-skill/policy.yam
 printf 'secrets:\n  env_read: deny\ntier: off\n# mine\ntier: low\n' > "$PTP"
 assert_contains "$(fw_pt show)" "drift         : safe-ai-skill does not have the declared tier" "show names a policy whose tier differs"
 OUT="$(fw_pt policy --dry-run)"
-assert_contains "$OUT" "policy: would write tier: high into .safe-ai-skill/policy.yaml" "policy --dry-run names the line it would write"
+assert_contains "$OUT" "policy: would write tier: high and solana: on into .safe-ai-skill/policy.yaml" "policy --dry-run names the lines it would write"
 OUT="$(fw_pt policy)"
-assert_contains "$OUT" "policy: wrote tier: high" "policy writes the declared tier alone"
-assert_eq "secrets:|  env_read: deny|tier: high|# mine" "$(paste -sd'|' "$PTP")" \
-  "an edited policy keeps its lines: the tier line is replaced in place, and a second one dropped"
+assert_contains "$OUT" "policy: wrote tier: high and solana: on" "policy writes the declared tier, and solana: on where the file sets no solana"
+assert_eq "secrets:|  env_read: deny|tier: high|# mine|solana: on" "$(paste -sd'|' "$PTP")" \
+  "an edited policy keeps its lines: the tier line is replaced in place, a second one dropped, solana: on added"
 assert_eq "policy: .safe-ai-skill/policy.yaml already has tier: high" "$(fw_pt policy)" "a second run changes nothing"
 printf 'solana: on\r\n' > "$PTP"
 fw_pt apply relaxed >/dev/null
@@ -1225,6 +1225,107 @@ rm -f "$PTP"; printf 'tier: high\n' > "$WORK/outside-policy.yaml"; ln -s "$WORK/
 OUT="$(fw_pt apply medium)"
 assert_contains "$OUT" "WARNING: .safe-ai-skill/policy.yaml or its directory is a link" "a linked policy is not written through"
 assert_eq "tier: high" "$(cat "$WORK/outside-policy.yaml")" "...and the file it points to keeps its tier"
+rm -f "$PTP"
+
+# What safe-ai-skill reads: its YAML parser drops the whole file over a duplicate key, so
+# every written policy is checked with a loader that rejects one (PyYAML when present),
+# else by counting top-level keys.
+policy_keys() {  # policy_keys <file>: "tier=<v> solana=<v> dup=<keys>" as safe-ai-skill would see them
+  python3 - "$1" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+try:
+    import yaml
+
+    class Unique(yaml.SafeLoader):
+        pass
+
+    def mapping(loader, node, deep=False):
+        keys = [loader.construct_object(k, deep=deep) for k, _ in node.value]
+        dup = sorted({k for k in keys if keys.count(k) > 1})
+        if dup:
+            raise ValueError("duplicate %s" % dup)
+        return yaml.SafeLoader.construct_mapping(loader, node, deep)
+
+    Unique.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+    try:
+        d = yaml.load(text, Loader=Unique) or {}
+        sol = {True: "on", False: "off"}.get(d.get("solana"), d.get("solana"))
+        print("tier=%s solana=%s dup=" % (d.get("tier"), sol))
+    except ValueError as e:
+        print("tier=? solana=? dup=%s" % e)
+except ImportError:
+    keys = [m.group(1).strip("'\"") for m in re.finditer(r"""^("[^"]*"|'[^']*'|[A-Za-z0-9_][^#:]*?)[ \t]*:""", text, re.M)]
+    dup = sorted({k for k in keys if keys.count(k) > 1})
+    val = lambda k: next((re.split(r"\s#", l.split(":", 1)[1])[0].strip().strip("'\"") for l in text.splitlines()
+                          if re.match(r"""^["']?%s["']?[ \t]*:""" % k, l)), None)
+    print("tier=%s solana=%s dup=%s" % (val("tier") if "tier" in keys else None, val("solana") if "solana" in keys else None,
+                                         ("duplicate %s" % dup) if dup else ""))
+PY
+}
+echo "[safe-ai-skill's tier: the forms it is written into]"
+fw_pt apply high >/dev/null
+printf 'solana: on\n"tier": medium\n' > "$PTP"
+RC=0; OUT="$(fw_pt policy)" || RC=$?
+assert_eq "0 tier=high solana=on dup=" "$RC $(policy_keys "$PTP")" "a quoted tier key is replaced, not joined by a second one"
+printf 'solana: on\ntier:\n  medium\n\nsecrets:\n  env_read: deny\n' > "$PTP"
+fw_pt policy >/dev/null
+assert_eq "solana: on|tier: high||secrets:|  env_read: deny" "$(paste -sd'|' "$PTP")" "a tier value on the next line goes with the line it replaces"
+for form in '{"solana": "on", "tier": "medium"}\n' '---\nsolana: on\ntier: medium\n' '- tier: medium\n'; do
+  printf -- "$form" > "$PTP"; BEFORE="$(cat "$PTP")"
+  RC=0; OUT="$(fw_pt policy)" || RC=$?
+  assert_eq "3" "$RC" "policy exits 3 on a form it does not edit line by line: $(printf -- "$form" | head -1)"
+  assert_contains "$OUT" "policy: WARNING: .safe-ai-skill/policy.yaml" "...and says why"
+  assert_eq "$BEFORE" "$(cat "$PTP")" "...and leaves the file as it was"
+  assert_contains "$(fw_pt show)" "drift         : safe-ai-skill does not have the declared tier" "...and show reports it"
+done
+printf 'solana: off\nsecrets:\n  env_read: deny\n' > "$PTP"
+fw_pt policy >/dev/null
+assert_eq "tier=high solana=off dup=" "$(policy_keys "$PTP")" "a policy that sets solana keeps its choice"
+
+echo "[safe-ai-skill's tier: off, links, FIFOs, read-only, arguments]"
+printf 'solana: on\ntier: high\n' > "$PTP"
+OUT="$(fw_pt apply off)"
+assert_contains "$OUT" "policy: removed the tier from .safe-ai-skill/policy.yaml" "apply off removes the tier line instead of writing tier: off, which safe-ai-skill ignores with a note every session"
+assert_eq "solana: on" "$(cat "$PTP")" "...and nothing else"
+assert_eq "" "$(fw_pt show | grep '^drift' || true)" "...and show reports no drift at off"
+rm -f "$PTP"; fw_pt apply off >/dev/null
+assert_eq "tier=None solana=on dup=" "$(policy_keys "$PTP")" "a policy created at off has solana: on and no tier"
+fw_pt apply high >/dev/null
+printf 'tier: medium\n' > "$WORK/outside-policy.yaml"; rm -f "$PTP"; ln -s "$WORK/outside-policy.yaml" "$PTP"
+RC=0; OUT="$(fw_pt policy)" || RC=$?
+assert_eq "3" "$RC" "policy exits 3 on a linked policy"
+SHOW="$(fw_pt show | grep '^drift' || true)"
+assert_contains "$SHOW" "replace the link with a file" "show tells a linked policy to become a file of the project"
+assert_eq "" "$(printf '%s\n' "$SHOW" | grep -E 'run: firewall.sh (apply|policy)' || true)" "...not to run a command that refuses links"
+rm -f "$PTP"; mkfifo "$PTP"
+RC=0; OUT="$(cd "$PT" && CLAUDE_CONFIG_DIR="$CC" perl -e 'alarm 20; exec @ARGV' bash .claude/bin/firewall.sh policy 2>&1)" || RC=$?
+assert_eq "3" "$RC" "policy refuses a FIFO at the policy's path at once (no hang)"
+assert_contains "$OUT" "is not a regular file" "...and says why"
+RC=0; OUT="$(cd "$PT" && CLAUDE_CONFIG_DIR="$CC" perl -e 'alarm 20; exec @ARGV' bash .claude/bin/firewall.sh show 2>&1)" || RC=$?
+assert_eq "0" "$RC" "show does not hang on it either"
+rm -f "$PTP"
+if [ "$(id -u)" != 0 ]; then
+  printf 'solana: on\ntier: high\n' > "$PTP"
+  BEFORE_SEC="$(cat "$PT/.claude/security.json")"
+  chmod a-w "$PT/.safe-ai-skill"
+  RC=0; OUT="$(fw_pt apply medium)" || RC=$?
+  chmod u+w "$PT/.safe-ai-skill"
+  assert_eq "1" "$RC" "apply refuses when the policy cannot be written"
+  assert_eq "$BEFORE_SEC" "$(cat "$PT/.claude/security.json")" "...before writing security.json"
+  assert_eq "" "$(printf '%s\n' "$OUT" | grep -F 'Traceback' || true)" "...without a Python traceback"
+  rm -rf "$PT/.safe-ai-skill"; printf 'x\n' > "$PT/.safe-ai-skill"
+  RC=0; OUT="$(fw_pt apply medium)" || RC=$?
+  assert_eq "1" "$RC" "apply refuses when a file sits where the policy's directory belongs"
+  assert_eq "" "$(printf '%s\n' "$OUT" | grep -F 'Traceback' || true)" "...without a Python traceback"
+  rm -f "$PT/.safe-ai-skill"
+else
+  echo "  SKIP: the read-only cases need a user other than root"
+fi
+mkdir -p "$PT/.safe-ai-skill"; printf 'solana: on\ntier: high\n' > "$PTP"
+RC=0; OUT="$(fw_pt policy off)" || RC=$?
+assert_eq "2" "$RC" "policy takes no tier argument: it writes the declared one"
+assert_eq "tier: high" "$(grep '^tier' "$PTP")" "...and writes nothing"
 rm -f "$PTP"
 
 # ── the rule-set history names each number once, and ends at RULE_SET_VERSION ─

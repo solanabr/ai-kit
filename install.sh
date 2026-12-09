@@ -509,9 +509,14 @@ else
 fi
 # The tier in safe-ai-skill's own setting, also where no apply ran above (an apply writes
 # it too). safe-ai-skill reads no kit file.
+# firewall.sh policy exits non-zero, saying why, when it cannot write the file (a link,
+# a form it does not edit, no python3): pass that on, since safe-ai-skill then runs without
+# the kit's tier.
 if [ -f "$FIREWALL_SH" ] && [ -f "$SECURITY_JSON" ]; then
-  (cd "$TARGET_DIR" && bash "$FIREWALL_SH" policy >/dev/null 2>&1) \
-    || warn "Could not write the tier into $POLICY — run /firewall $TIER"
+  if ! POLICY_OUT="$(cd "$TARGET_DIR" && bash "$FIREWALL_SH" policy 2>&1)"; then
+    POLICY_WHY="$(printf '%s\n' "$POLICY_OUT" | sed -n 's/^policy: WARNING: //p' | head -1)"
+    warn "safe-ai-skill does not have the kit's tier ($TIER): ${POLICY_WHY:-firewall.sh could not write it into $POLICY (python3 missing?). Run /firewall $TIER}"
+  fi
 fi
 fi  # AGENTS_ONLY
 

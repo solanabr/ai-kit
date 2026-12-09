@@ -51,14 +51,17 @@ Usage: firewall.sh <show|apply|policy> [off|relaxed|medium|high|maintainer] [--d
           .claude/security.json, and write it into safe-ai-skill's own setting, the
           tier: line of .safe-ai-skill/policy.yaml.
           With no tier, applies the tier declared in .claude/security.json.
-  policy  Write the declared tier into .safe-ai-skill/policy.yaml only (/update and
-          install.sh run it).
+  policy  Write the declared tier into .safe-ai-skill/policy.yaml only, with the kit's
+          solana: on where the file sets no solana (/update and install.sh run it).
+          Takes no tier. Exits 3 when it could not write the file (WARNING).
 
   maintainer  Relaxed minus the denies that stop work on the kit itself. Only for a
               checkout of the solana-ai-kit repository; refused anywhere else.
 
   --dry-run   Report what would change; write nothing. Exits 1, as the apply
               would, when a real apply would be refused.
+  --no-policy apply only: leave .safe-ai-skill/policy.yaml alone (/update refreshes
+              that file first, then runs policy).
 USAGE
 }
 
@@ -70,6 +73,7 @@ TARGET_DIR="$(cd "$CONFIG_DIR/.." && pwd)"
 MODE=""
 TIER=""
 DRY_RUN=false
+NO_POLICY=false
 
 for arg in "$@"; do
   case "$arg" in
@@ -77,6 +81,7 @@ for arg in "$@"; do
     off|relaxed|medium|high|maintainer) TIER="$arg" ;;
     --tier=*)                  TIER="${arg#--tier=}" ;;
     --dry-run|-n)              DRY_RUN=true ;;
+    --no-policy)               NO_POLICY=true ;;
     -h|--help)                 usage; exit 0 ;;
     *)                         echo "firewall.sh: unknown argument '$arg'" >&2; usage >&2; exit 2 ;;
   esac
@@ -117,16 +122,18 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 1
 fi
 
-python3 - "$MODE" "$TIER" "$DRY_RUN" "$TARGET_DIR" "$CONFIG_NAME" "$GIT_COMMON" <<'PY'
+python3 - "$MODE" "$TIER" "$DRY_RUN" "$TARGET_DIR" "$CONFIG_NAME" "$GIT_COMMON" "$NO_POLICY" <<'PY'
 import hashlib
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 
-MODE, TIER_ARG, DRY, TARGET, CONFIG, GIT_COMMON = sys.argv[1:7]
+MODE, TIER_ARG, DRY, TARGET, CONFIG, GIT_COMMON, NO_POLICY = sys.argv[1:8]
 DRY = DRY == "true"
+NO_POLICY = NO_POLICY == "true"
 
 SETTINGS_REL = CONFIG + "/settings.json"
 SECURITY_REL = CONFIG + "/security.json"
@@ -1904,12 +1911,31 @@ def sas_line():
 
 # safe-ai-skill takes a project's tier from its own setting, the top-level `tier:` of the
 # project's .safe-ai-skill/policy.yaml, and reads no kit file. apply writes the kit's tier
-# there (the maintainer tier as relaxed), changing that line alone: the rest of the file is
-# install.sh's and /update's. safe-ai-skill takes it as a floor for its hooks (raise only)
-# and sets Claude Code's sandbox at it, lowering that only with the user's code.
+# there (the maintainer tier as relaxed, Off as no line), changing that line alone: the rest
+# of the file is install.sh's and /update's, but for the solana: on that policy mode adds
+# where the file sets no solana. safe-ai-skill takes the tier as a floor for its hooks (raise
+# only) and sets Claude Code's sandbox at it, lowering that only with the user's code.
 POLICY_REL = ".safe-ai-skill/policy.yaml"
 POLICY = os.path.join(TARGET, POLICY_REL)
-POLICY_TIER_LINE = re.compile(r"^tier[ \t]*:")
+
+
+def top_key_re(name):
+    """A top-level key as YAML reads it: at column 0, plain or quoted."""
+    return re.compile(r"""^(?:%s|"%s"|'%s')[ \t]*:(?=[ \t]|$)""" % (name, name, name))
+
+
+POLICY_TIER_LINE = top_key_re("tier")
+POLICY_SOLANA_LINE = top_key_re("solana")
+# Any top-level key line of a block mapping. A column-0 line that is not one of these, a
+# comment or blank is a form the kit does not edit line by line (a flow mapping, a list,
+# a document marker, a directive): safe-ai-skill drops the whole file over a duplicate key
+# or a second document, Solana switch and all, so the kit writes nothing into it.
+TOP_KEY = re.compile(r"""^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[A-Za-z0-9_][^#:]*?)[ \t]*:(?=[ \t]|$)""")
+DOC_MARKER = re.compile(r"^(---|\.\.\.)([ \t]|$)")
+# safe-ai-skill's tier words, its old profile names included.
+TIER_WORDS = {"off": "off", "relaxed": "relaxed", "strict": "relaxed", "autopilot": "relaxed",
+              "medium": "medium", "high": "high", "paranoid": "high"}
+OFF_NOTE = "the kit's tier is off: safe-ai-skill keeps its own tier, relaxed or above"
 # What apply writes where the policy is missing. /update takes it for a kit copy and puts the
 # kit's full policy back, keeping the tier (update.sh lists its blob, the tier line left out).
 POLICY_MISSING = (
@@ -1923,62 +1949,211 @@ def sas_tier(tier):
     return "relaxed" if tier == "maintainer" else tier
 
 
-def policy_plan(tier):
-    """(new text or None, what to say or None) for writing `tier` into the policy. What to
-    say starts with a verb in the past tense; policy_dry() turns it into a plan."""
-    want = "tier: %s" % sas_tier(tier)
-    if os.path.islink(POLICY) or os.path.islink(os.path.dirname(POLICY)):
-        return None, ("WARNING: %s or its directory is a link, so the tier was not written "
-                      "there; safe-ai-skill does not see this tier until it is a file of this "
-                      "project" % POLICY_REL)
-    if not os.path.exists(POLICY):
-        return POLICY_MISSING + want + "\n", "created %s with %s (/update puts the kit's full copy back)" % (POLICY_REL, want)
+def policy_tier(tier):
+    """The tier: line's value for a kit tier, None for none. safe-ai-skill never goes below
+    relaxed, and notes a `tier: off` it ignores at every session start, so Off writes none."""
+    t = sas_tier(tier)
+    return None if t == "off" else t
+
+
+def policy_linked():
+    return os.path.islink(POLICY) or os.path.islink(os.path.dirname(POLICY))
+
+
+def read_policy():
+    """(text, None) for the policy as a regular UTF-8 file, else (None, why not). Opened
+    without blocking, so a FIFO planted there fails at once, as it does in safe-ai-skill."""
     try:
-        with open(POLICY, encoding="utf-8", newline="") as f:
-            text = f.read()
-    except (OSError, UnicodeDecodeError):
-        return None, "WARNING: %s could not be read, so the tier was not written there" % POLICY_REL
-    out, found = [], False
+        fd = os.open(POLICY, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    except FileNotFoundError:
+        return None, "is missing"
+    except OSError as exc:
+        return None, "could not be read (%s)" % (exc.strerror or exc)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None, "is not a regular file"
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    except OSError as exc:
+        return None, "could not be read (%s)" % (exc.strerror or exc)
+    finally:
+        os.close(fd)
+    try:
+        return b"".join(chunks).decode("utf-8"), None
+    except UnicodeDecodeError:
+        return None, "is not UTF-8 text"
+
+
+def policy_shape(text):
+    """None when `text` is a block mapping the kit can edit line by line, else why not."""
+    for line in text.splitlines():
+        if not line.strip() or line[0] in " \t#":
+            continue
+        if DOC_MARKER.match(line):
+            return "holds a YAML document marker (%s)" % line[:3]
+        if not TOP_KEY.match(line):
+            return "is not in the block form the kit edits (one top-level key: per line)"
+    return None
+
+
+def top_keys(text):
+    keys = []
+    for line in text.splitlines():
+        m = TOP_KEY.match(line)
+        if m:
+            key = m.group(1)
+            keys.append(key[1:-1] if key[:1] in "\"'" else key.strip())
+    return keys
+
+
+def value_after(lines, i):
+    """The scalar a top-level key on lines[i] holds: on its line, or on the indented line
+    after it (a block value)."""
+    rest = lines[i].split(":", 1)[1].split("#", 1)[0].strip()
+    if not rest:
+        for line in lines[i + 1:]:
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            if line[0] not in " \t":
+                break
+            rest = line.split("#", 1)[0].strip()
+            break
+    return rest.strip("'\"").strip().lower()
+
+
+def policy_named():
+    """(the tier the policy names, None) as safe-ai-skill reads it, or (None, why it gets
+    none from the file). A tier word safe-ai-skill does not know comes back as written."""
+    text, why = read_policy()
+    if text is None:
+        return None, (None if why == "is missing" else why)
+    shape = policy_shape(text)
+    if shape:
+        return None, shape
+    lines = text.splitlines()
+    at = [i for i, line in enumerate(lines) if POLICY_TIER_LINE.match(line)]
+    if len(at) > 1:
+        return None, ("has %d top-level tier keys, so safe-ai-skill ignores the whole file "
+                      "(the Solana switch too)" % len(at))
+    if not at:
+        return None, None
+    word = value_after(lines, at[0])
+    return TIER_WORDS.get(word, word or None), None
+
+
+def choose_tier(named, want):
+    """The tier the sync writes: the kit's, whichever way that moves the line. A raise-only
+    sync would return the higher of `named` and `want` here."""
+    return want
+
+
+def policy_plan(tier, add_solana=False):
+    """(new text or None, what to say or None) for writing `tier` into the policy, and
+    solana: on where the file sets no solana when `add_solana`. What to say starts with a
+    verb in the past tense (policy_dry() turns it into a plan) or with WARNING: when the
+    kit cannot write the file; then the text is None."""
+    want = policy_tier(tier)
+    fix = ("set tier: %s in it yourself" % want) if want else "remove its tier: line yourself"
+    if policy_linked():
+        return None, ("WARNING: %s or its directory is a link, which the kit never writes "
+                      "through, so safe-ai-skill does not get this tier until it is a file of "
+                      "this project: replace the link with a file, then run /firewall %s"
+                      % (POLICY_REL, tier))
+    if not os.path.lexists(POLICY):
+        if want:
+            return (POLICY_MISSING + "tier: %s\n" % want,
+                    "created %s with tier: %s (/update puts the kit's full copy back)"
+                    % (POLICY_REL, want))
+        return POLICY_MISSING, ("created %s without a tier (%s; /update puts the kit's full "
+                                "copy back)" % (POLICY_REL, OFF_NOTE))
+    text, why = read_policy()
+    if text is None:
+        return None, "WARNING: %s %s, so the kit wrote no tier there; %s" % (POLICY_REL, why, fix)
+    shape = policy_shape(text)
+    if shape:
+        return None, "WARNING: %s %s, so the kit wrote no tier there; %s" % (POLICY_REL, shape, fix)
+    target = choose_tier(policy_named()[0], want)
+    eol = "\r\n" if "\r\n" in text else "\n"
+    out, found, cont, held = [], False, False, []
     for line in text.splitlines(True):
         body = line.rstrip("\r\n")
+        if cont:
+            # The lines a replaced tier key held (a value on the next line) go with it.
+            if not body.strip():
+                held.append(line)
+                continue
+            if body[0] in " \t":
+                held = []
+                continue
+            cont = False
+        out.extend(held)
+        held = []
         if POLICY_TIER_LINE.match(body):
-            # One top-level key: a second tier line would make the file invalid YAML.
-            if not found:
-                out.append(want + line[len(body):])
-                found = True
+            # One top-level key: a second tier line would make safe-ai-skill drop the file.
+            if target and not found:
+                out.append("tier: %s" % target + line[len(body):])
+            found = cont = True
             continue
         out.append(line)
-    if not found:
-        eol = "\r\n" if "\r\n" in text else "\n"
+    out.extend(held)
+
+    def add(line):
         if out and not out[-1].endswith("\n"):
             out[-1] += eol
-        out.append(want + eol)
+        out.append(line + eol)
+
+    if target and not found:
+        add("tier: %s" % target)
+    tier_changed = "".join(out) != text
+    solana_added = add_solana and not any(POLICY_SOLANA_LINE.match(line) for line in out)
+    if solana_added:
+        add("solana: on")
     new = "".join(out)
     if new == text:
         return None, None
-    return new, "wrote %s into %s" % (want, POLICY_REL)
+    before, after = top_keys(text), top_keys(new)
+    if ([k for k in after if k not in ("tier", "solana")] != [k for k in before if k not in ("tier", "solana")]
+            or after.count("tier") != (1 if target else 0)
+            or after.count("solana") != before.count("solana") + (1 if solana_added else 0)):
+        return None, ("WARNING: %s did not come out with exactly one top-level tier, so the kit "
+                      "wrote nothing there; %s" % (POLICY_REL, fix))
+    wrote = (["tier: %s" % target] if target and tier_changed else []) + (["solana: on"] if solana_added else [])
+    removed = tier_changed and not target
+    if wrote:
+        note = "wrote %s into %s" % (" and ".join(wrote), POLICY_REL)
+        return new, note + (" and removed its tier (%s)" % OFF_NOTE if removed else "")
+    return new, "removed the tier from %s (%s)" % (POLICY_REL, OFF_NOTE)
 
 
 def policy_dry(note):
     """`note` as what an apply would do."""
-    return "would " + {"created": "create", "wrote": "write"}[note.split(" ", 1)[0]] + " " + note.split(" ", 1)[1]
+    verbs = {"created": "create", "wrote": "write", "removed": "remove"}
+    return "would " + re.sub(r"\b(created|wrote|removed)\b", lambda m: verbs[m.group(1)], note)
 
 
-def policy_named():
-    """The tier the policy's `tier:` line names, or None."""
-    try:
-        with open(POLICY, encoding="utf-8") as f:
-            for line in f:
-                if POLICY_TIER_LINE.match(line):
-                    return line.split(":", 1)[1].split("#", 1)[0].strip().strip("'\"") or None
-    except (OSError, UnicodeDecodeError):
-        pass
+def policy_unwritable():
+    """Why the policy could not be written here, or None."""
+    d = os.path.dirname(POLICY)
+    if os.path.lexists(d) and not os.path.isdir(d):
+        return "a file named .safe-ai-skill is where its directory belongs"
+    if not os.access(d if os.path.isdir(d) else TARGET, os.W_OK):
+        return "its directory is not writable"
     return None
 
 
 def write_policy(text):
-    os.makedirs(os.path.dirname(POLICY), exist_ok=True)
-    write_atomic(POLICY, text)
+    """None when written, else a WARNING note."""
+    try:
+        os.makedirs(os.path.dirname(POLICY), exist_ok=True)
+        write_atomic(POLICY, text)
+    except OSError as exc:
+        return ("WARNING: %s could not be written (%s), so safe-ai-skill does not get the kit's "
+                "tier from it" % (POLICY_REL, exc.strerror or exc))
+    return None
 
 
 # ---------------------------------------------------------------- main
@@ -2018,16 +2193,23 @@ if MODE == "show":
     print("target        : %s" % (enforced_before.get("target") or SETTINGS_REL))
     print("recorded      : %d rules" % len(recorded))
     print("safe-ai-skill : %s" % sas_line()[1])
-    named = policy_named()
-    print("its tier      : %s" % ("%s (%s)" % (named, POLICY_REL) if named else "none in %s" % POLICY_REL))
+    named, problem = policy_named()
+    if named:
+        print("its tier      : %s (%s): a floor; safe-ai-skill keeps its own tier when that "
+              "is higher" % (named, POLICY_REL))
+    else:
+        print("its tier      : none: %s %s" % (POLICY_REL, problem or "names no tier"))
     print("absent        : %d recorded rules missing from %s" % (len(recorded - live), SETTINGS_REL))
     if declared and enforced_tier and declared != enforced_tier:
         print("drift         : declared '%s' has not been applied; run: firewall.sh apply" % declared)
     if recorded - live:
         print("drift         : settings.json lost rules the last apply wrote; re-apply")
-    if declared and named != sas_tier(declared):
-        print("drift         : safe-ai-skill does not have the declared tier in %s; run: "
-              "firewall.sh apply" % POLICY_REL)
+    if declared and (problem or named != policy_tier(declared)):
+        _, plan_note = policy_plan(declared, add_solana=True)
+        how = (plan_note[len("WARNING: "):] if plan_note and plan_note.startswith("WARNING: ")
+               else "run: firewall.sh policy")
+        print("drift         : safe-ai-skill does not have the declared tier in %s; %s"
+              % (POLICY_REL, how))
     if "maintainer" in (declared, enforced_tier):
         print("WARNING       : maintainer tier — hook scripts and the safe-ai-skill policy "
               "editable. Only for working on the kit itself; never commit it as the default.")
@@ -2040,14 +2222,27 @@ if tier not in TIERS and tier != "maintainer":
     die("unknown tier '%s' (expected one of: %s)" % (tier, ", ".join(TIERS)))
 
 if MODE == "policy":
-    text, note = policy_plan(tier)
-    if text is None:
-        print("policy: %s" % (note or "%s already has tier: %s" % (POLICY_REL, sas_tier(tier))))
-    elif DRY:
-        print("policy: %s" % policy_dry(note))
-    else:
-        write_policy(text)
+    # The declared tier only: an argument here would put a tier in safe-ai-skill's setting
+    # that security.json and settings.json do not have.
+    if TIER_ARG:
+        sys.stderr.write("firewall.sh: policy takes no tier: it writes the one %s declares. "
+                         "To change the tier: firewall.sh apply <tier>\n" % SECURITY_REL)
+        raise SystemExit(2)
+    text, note = policy_plan(tier, add_solana=True)
+    if text is not None and policy_unwritable():
+        text, note = None, ("WARNING: %s cannot be written: %s; fix that, then run /firewall %s"
+                            % (POLICY_REL, policy_unwritable(), tier))
+    if text is not None and not DRY:
+        note = write_policy(text) or note
+    if note and note.startswith("WARNING: "):
         print("policy: %s" % note)
+        raise SystemExit(3)
+    if text is None:
+        want = policy_tier(tier)
+        print("policy: %s" % (note or ("%s already has tier: %s" % (POLICY_REL, want) if want
+                                       else "%s has no tier (%s)" % (POLICY_REL, OFF_NOTE))))
+    else:
+        print("policy: %s" % (policy_dry(note) if DRY else note))
     raise SystemExit(0)
 if tier == "maintainer" and not is_kit_checkout():
     # Refused rather than downgraded: silently writing Relaxed would leave security.json
@@ -2112,6 +2307,14 @@ def removable(path, entry):
         return entry in recorded_ids
     return entry in recorded_ids and kit_owned(owned, path, entry, True)
 
+
+policy_text, policy_note = (None, None) if NO_POLICY else policy_plan(tier)
+# Checked before anything is written, so a policy that cannot take the tier leaves
+# settings.json, security.json and the policy as they were, not two of them moved.
+if policy_text is not None and not DRY and policy_unwritable():
+    die("%s cannot be written: %s. Nothing was written: %s, %s and the policy stay as "
+        "they were. Fix that, then run: firewall.sh apply %s"
+        % (POLICY_REL, policy_unwritable(), SETTINGS_REL, SECURITY_REL, tier))
 
 print("firewall: %s -> %s%s" % (
     enforced_tier or "unapplied", tier, " (dry run)" if DRY else ""))
@@ -2218,11 +2421,11 @@ if not changed:
 for found in keypair_denies(settings):
     print("  WARNING: " + KEYPAIR_WARNING % found)
 
-policy_text, policy_note = policy_plan(tier)
-
 if DRY:
     if policy_text is not None:
-        print("  dry run: %s" % policy_dry(policy_note))
+        print("  dry run: policy: %s" % policy_dry(policy_note))
+    elif policy_note:
+        print("  dry run: policy: %s" % policy_note)
     print("  dry run: %s and %s were not written" % (SETTINGS_REL, SECURITY_REL))
     if would_refuse:
         print("  dry run: exit 1, because a real apply would be refused (WARNING above)")
@@ -2232,10 +2435,9 @@ write_atomic(SETTINGS, settings_text)
 write_atomic(SECURITY, security_text)
 print("  wrote %s (%d rules) and %s" % (SETTINGS_REL, len(rule_ids), SECURITY_REL))
 if policy_text is not None:
-    write_policy(policy_text)
-    print("  " + policy_note)
-elif policy_note:
-    print("  " + policy_note)
+    policy_note = write_policy(policy_text) or policy_note
+if policy_note:
+    print("  policy: " + policy_note)
 sas_now, sas_text = sas_line()
 if sas_now != "installed":
     print("  WARNING: safe-ai-skill is " + sas_text)

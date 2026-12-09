@@ -103,7 +103,8 @@ assert_file_contains "$P4/$POLICY" "verify_skills_dirs: []" "update.sh keeps an 
 assert_contains "$OUT" "[notice] $POLICY was edited, so it was kept" "...and says so"
 assert_contains "$OUT" "lacks the kit's supply_chain.exec_install_scripts: deny or its secrets.deny_read_globs" "...naming the kit settings it lacks"
 assert_eq "" "$(printf '%s\n' "$OUT" | grep -F '.env.schema' || true)" "...and no .env.schema notice: without an allow list, the default one applies"
-assert_contains "$OUT" "It lacks the kit's solana: on" "...and the Solana notice: it does not set solana"
+assert_contains "$OUT" "[set] $POLICY: tier: relaxed and solana: on, the kit's settings for safe-ai-skill" "...and adds the kit's tier and solana: on, which it lacked"
+assert_eq "solana: on" "$(grep '^solana' "$P4/$POLICY")" "...as one solana line"
 printf 'solana: on\nsupply_chain:\n  exec_install_scripts: deny\nsecrets:\n  allow_read_globs: ["**/.env.example"]\n  deny_read_globs: ["~/.ssh/**"]\n' > "$P4/$POLICY"
 OUT="$(update_kit "$P4")"
 assert_contains "$OUT" 'add "**/.env.schema" to it' "An edited allow list without .env.schema gets the .env.schema notice"
@@ -115,8 +116,8 @@ assert_contains "$OUT" "[set] $POLICY: tier: relaxed" "...but gets the kit's tie
 assert_eq "tier: relaxed" "$(grep '^tier' "$P4/$POLICY")" "...from security.json"
 printf 'supply_chain:\n  exec_install_scripts: deny\nsecrets:\n  deny_read_globs: ["~/.ssh/**"]\n' > "$P4/$POLICY"
 OUT="$(update_kit "$P4")"
-assert_contains "$OUT" "It lacks the kit's solana: on" "An edited policy without solana gets the Solana notice"
-assert_eq "" "$(printf '%s\n' "$OUT" | grep -F "supply_chain.exec_install_scripts" || true)" "...and only that one, when it keeps the other settings"
+assert_contains "$OUT" "solana: on, the kit's settings for safe-ai-skill" "An edited policy without solana gets solana: on, and the report says so"
+assert_eq "" "$(printf '%s\n' "$OUT" | grep -F "[notice] $POLICY" || true)" "...and no notice, when it keeps the other settings"
 # An unedited copy of a version the kit shipped earlier is still kit-owned, so /update
 # refreshes it: how a later policy change reaches existing installs. Needs the old blob.
 if OLD_POLICY="$(git -C "$REPO_ROOT" cat-file -p 636f1003bb0228e11136f8d78c284d8ce3181eec 2>/dev/null)"; then
@@ -172,7 +173,7 @@ if OLD_POLICY="$(git -C "$REPO_ROOT" cat-file -p 636f1003bb0228e11136f8d78c284d8
   assert_contains "$DRY" "[would update] $POLICY (unedited copy" "update.sh --dry-run refreshes an old policy without the tier line"
   OUT="$(update_kit "$P5")"
   assert_contains "$OUT" "[updated] $POLICY (unedited copy" "update.sh refreshes it"
-  assert_contains "$OUT" "[set] $POLICY: tier: medium" "...and writes the project's tier into it"
+  assert_contains "$OUT" "keeping tier: medium" "...keeping the project's tier, from security.json"
   assert_eq "tier: medium" "$(grep '^tier' "$P5/$POLICY")" "...from security.json"
   # The same old copy with the line a newer firewall.sh added is still the kit's copy.
   printf '%s\ntier: medium\n' "$OLD_POLICY" > "$P5/$POLICY"
@@ -196,6 +197,57 @@ assert_eq "" "$(grep '^tier' "$P5/$POLICY" || true)" "...and writes nothing"
 OUT="$(update_kit "$P5")"
 assert_contains "$OUT" "[set] $POLICY: tier: medium" "update.sh writes the tier line into an edited policy"
 assert_file_contains "$P5/$POLICY" "exec_install_scripts: deny" "...and keeps the rest of it"
+
+echo "[the tier line: what /update and install.sh cannot write]"
+# Without python3, firewall.sh cannot run: a refresh keeps the project's tier in shell, and
+# the report says the sync did not run and what safe-ai-skill is left with.
+P6="$(new_project nopython)"
+install_kit --tier=high "$P6"
+if OLD_POLICY="$(git -C "$REPO_ROOT" cat-file -p 636f1003bb0228e11136f8d78c284d8ce3181eec 2>/dev/null)"; then
+  printf '%s\n' "$OLD_POLICY" > "$P6/$POLICY"
+  NOPY="$TEMP_DIR/nopy"; mkdir -p "$NOPY"
+  for d in /usr/bin /bin /usr/sbin /sbin; do
+    for f in "$d"/*; do
+      b="$(basename "$f")"
+      case "$b" in python*) continue ;; esac
+      [ -e "$NOPY/$b" ] || ln -s "$f" "$NOPY/$b"
+    done
+  done
+  OUT="$(cd "$P6" && PATH="$NOPY" SOLANA_AI_KIT_LOCAL_SRC="$REPO_ROOT" bash .claude/bin/update.sh 2>&1)"
+  assert_contains "$OUT" "[updated] $POLICY (unedited copy, refreshed to this version, keeping tier: high)" "without python3, a refresh keeps the project's tier"
+  assert_eq "tier: high" "$(grep '^tier' "$P6/$POLICY")" "...in the file"
+  assert_contains "$OUT" "firewall.sh needs python3" "...and the report says the sync could not run"
+  assert_contains "$OUT" "safe-ai-skill takes tier: high from the file as it is" "...naming the tier safe-ai-skill is left with"
+else
+  echo "  SKIP: the no-python3 refresh needs the kit's git history (shallow clone)"
+fi
+# A linked policy is never written through, and install.sh and /update both say that
+# safe-ai-skill does not get the kit's tier from it.
+P7="$(new_project linked)"
+mkdir -p "$P7/.safe-ai-skill"
+cp "$REPO_ROOT/$POLICY" "$TEMP_DIR/team-policy.yaml"
+ln -s "$TEMP_DIR/team-policy.yaml" "$P7/$POLICY"
+SOLANA_AI_KIT_LOCAL_SRC="$REPO_ROOT" bash "$REPO_ROOT/install.sh" --tier=high "$P7" > "$TEMP_DIR/linked.log" 2>&1 || true
+assert_contains "$(cat "$TEMP_DIR/linked.log")" "safe-ai-skill does not have the kit's tier (high)" "install.sh says a linked policy did not get the kit's tier"
+assert_eq "$(cat "$REPO_ROOT/$POLICY")" "$(cat "$TEMP_DIR/team-policy.yaml")" "...and wrote nothing through the link"
+OUT="$(update_kit "$P7")"
+assert_contains "$OUT" "is a link, which the kit never writes through" "update.sh says so too"
+assert_contains "$OUT" "safe-ai-skill takes tier: relaxed from the file as it is" "...naming the tier safe-ai-skill is left with"
+rm -f "$P7/$POLICY"
+# At kit tier off the policy holds no tier: line; safe-ai-skill never goes below relaxed and
+# would note an ignored `tier: off` at every session start.
+P8="$(new_project offtier)"
+install_kit --tier=off "$P8"
+assert_eq "" "$(grep '^tier' "$P8/$POLICY" || true)" "install.sh --tier=off leaves the policy without a tier line"
+assert_file_contains "$P8/$POLICY" "solana: on" "...and keeps solana: on"
+printf '%s\ntier: off\n' "$(grep -v '^tier' "$REPO_ROOT/$POLICY")" > "$P8/$POLICY"
+OUT="$(update_kit "$P8")"
+assert_eq "" "$(grep '^tier' "$P8/$POLICY" || true)" "update.sh removes a tier: off a kit copy carries"
+# A form firewall.sh does not edit line by line: the file is left alone and the report says why.
+printf '{"solana": "on", "tier": "medium"}\n' > "$P8/$POLICY"
+OUT="$(update_kit "$P8")"
+assert_contains "$OUT" "is not in the block form the kit edits" "update.sh names a policy form it cannot write into"
+assert_eq '{"solana": "on", "tier": "medium"}' "$(cat "$P8/$POLICY")" "...and leaves it as it was"
 
 # update.sh's list of earlier policy versions is pasted by hand. Every version the file
 # has had in the kit's history must be on it, or an unedited copy of the missing one
