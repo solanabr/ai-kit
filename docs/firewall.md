@@ -148,4 +148,4 @@ How safe-ai-skill decides that a run is headless, and what it does there, is in 
 
 ## Per-harness enforcement
 
-A tier is only as real as the runtime that reads it. Claude Code enforces all of it. Grok Build and Codex run none of safe-ai-skill's hooks, and every other Agent Skills client treats the house rules as a request. See [other-agents.md](other-agents.md).
+A tier is only as real as the runtime that reads it. Claude Code enforces all of it. Grok Build applies the kit's permission rules, and runs safe-ai-skill's hooks only where the plugin is enabled for it, which the kit's install doesn't do from Grok 1.0.106; Claude Code's sandbox doesn't apply there. Codex runs none of safe-ai-skill's hooks, and every other Agent Skills client treats the house rules as a request. See [other-agents.md](other-agents.md).

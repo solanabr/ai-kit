@@ -6,7 +6,7 @@ The kit's skills are [Agent Skills](https://agentskills.io) folders, which most 
 |-------|---------|----------|--------------------------------------------|
 | Claude Code | `install.sh` (default) | `CLAUDE.md`, `.claude/`, `.mcp.json` | **Yes.** safe-ai-skill's hooks and sandbox, and the kit's permission rules |
 | Claude Code | [plugin](plugin.md) | The plugin's agents, commands, skills, MCP servers and hooks | **No kit tier.** safe-ai-skill at your own tier; [what still holds](#claude-code-plugin-install-what-is-enforced) |
-| Grok Build | default (`--agents` works too) | Claude Code's files, plus `AGENTS.md` and `.agents/skills/`, once you trust the folder | **No.** Only the kit's decision-record hooks run. [Caveats](#grok-build) |
+| Grok Build | default (`--agents` works too) | Claude Code's files, plus `AGENTS.md` and `.agents/skills/`, once you trust the folder | **Partly.** The kit's permission rules, and safe-ai-skill's hooks where the plugin is enabled for Grok (from Grok 1.0.106 the kit's install doesn't enable it there). No sandbox. [Caveats](#grok-build) |
 | Codex | `--agents` | `AGENTS.md`, `.agents/skills/` | **No.** File reads cannot be gated at all. [Details](#codex) |
 | Cursor, GitHub Copilot, Gemini CLI, opencode and other Agent Skills clients | `--agents` | `AGENTS.md`, `.agents/skills/` | **No.** Instructions only: the house rules are a request, not a boundary |
 
@@ -25,13 +25,18 @@ A plugin's `plugin.json` `settings` object honors only `agent` and `subagentStat
 
 ## Grok Build
 
-Grok reads Claude Code's `.claude/settings.json` for hooks and maps Claude's tool names, but permission rules and the sandbox don't apply, and it runs no plugin, so safe-ai-skill's hooks don't run there: the kit's decision-record hooks are the only ones that do. Grok Build has no firewall from the kit. Per the [Grok Build docs](https://docs.x.ai/build/features/project-rules):
+Grok reads Claude Code's `.claude/settings.json` for hooks and permission rules and maps Claude's tool names, but Claude Code's sandbox doesn't apply: Grok's sandbox is its own. It also runs the hooks of the Claude Code plugins enabled for it, safe-ai-skill's included. safe-ai-skill then judges each Grok call as it judges the same Claude Code call, and Grok asks as Claude Code does. That support is experimental in safe-ai-skill: it follows Grok's documented hook payloads and has not been run in a live Grok session ([safe-ai-skill on Grok Build](https://github.com/solanabr/safe-ai-skill/blob/v1.3.9/docs/adapters.md#grok-build-experimental)).
 
-- **Trust the folder first** (`/hooks-trust` or `grok --trust`), or it loads no project instructions and no project skills.
-- **Hooks are fail-open.** Grok sends camelCase JSON (`toolInput`) where Claude Code sends `tool_input`. The kit's hooks read both, but a hook that errors or prints malformed output permits rather than blocks.
+- **From Grok 1.0.106, the kit's install doesn't turn safe-ai-skill on for Grok.** The kit installs the plugin at project scope, which doesn't reach Grok 1.0.106 or later. Grok runs it from a user-scope install enabled in `~/.claude/settings.json` (what safe-ai-skill's own `install.sh` does), or, once you have answered Grok's `/import-claude`, from `enabled = ["safe-ai-skill"]` under `[plugins]` in `~/.grok/config.toml` ([turning it on](https://github.com/solanabr/safe-ai-skill/blob/v1.3.9/docs/adapters.md#turning-it-on-for-grok)). `safe-ai-skill doctor` says whether Grok loads it. Without it, the kit's decision-record hooks are the only hooks that run.
+- **What safe-ai-skill doesn't cover there** ([not covered](https://github.com/solanabr/safe-ai-skill/blob/v1.3.9/docs/adapters.md#not-covered-grok)): Grok has no `PermissionRequest`, `ConfigChange`, `FileChanged` or `UserPromptExpansion` hook; safe-ai-skill's sandbox block doesn't apply, and Grok's own sandbox is off by default; confirmation codes work only in Claude Code.
+- **The kit's hooks are fail-open.** Grok sends camelCase JSON (`toolInput`) where Claude Code sends `tool_input`. The kit's hooks read both, but one that errors or prints malformed output permits rather than blocks. safe-ai-skill answers a crash of its engine with a deny or an ask, as under Claude Code, but a Grok before 1.0.106 runs a call whose safe-ai-skill hook can't start.
+
+Per the [Grok Build docs](https://docs.x.ai/build/features/project-rules):
+
+- **Trust the folder first** (`/hooks-trust` or `grok --trust`), or it loads no project instructions and no project skills, and in an interactive session it runs no hooks, safe-ai-skill's included.
 - **The instruction file must not be gitignored.** Grok skips an instruction file that `.gitignore` lists, so neither install mode puts `CLAUDE.md` or `AGENTS.md` in the kit's ignore block, and `/update` takes it out of the block an older install wrote. Skills load either way. CI checks this against a pinned Grok.
 - **Check what it loaded:** `grok inspect` (add `--json`) prints the instruction files, skills, hooks and MCP servers it resolved, without starting a session. In an untrusted folder it reports nothing and still exits 0, so check the `Project trusted` line first.
-- **Under `--agents`, Grok gets no hooks:** it reads them only from `.claude/settings.json`, and an `--agents` install writes none.
+- **Under `--agents`, Grok gets none of the kit's hooks or permission rules:** it reads them from `.claude/settings.json`, which an `--agents` install doesn't write. safe-ai-skill's hooks still run where the plugin is enabled for Grok.
 
 ## Codex
 
