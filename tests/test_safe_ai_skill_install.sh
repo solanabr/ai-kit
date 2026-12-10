@@ -48,7 +48,7 @@ case "$*" in
     echo "Successfully updated marketplace: stbr" ;;
   "plugin update safe-ai-skill@stbr --scope "*)
     [ -z "${CLAUDE_FAKE_FAIL_UPDATE:-}" ] || { echo "EACCES: permission denied" >&2; exit 1; }
-    echo "safe-ai-skill is already at the latest version (1.3.8)." ;;
+    echo "safe-ai-skill is already at the latest version (1.3.9)." ;;
   *) exit 2 ;;
 esac
 EOF

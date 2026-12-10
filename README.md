@@ -224,7 +224,7 @@ Every pack, with its caveats (which ones move funds, need a key or send telemetr
 - turn on Claude Code's sandbox at the project's tier, and keep it up;
 - pin installed skill packs and MCP servers at session start, and block a pack whose files changed until you run `safe-ai-skill verify approve <pack>` in your own terminal (`/update` prints the exact command).
 
-The kit pins safe-ai-skill **1.3.8** (commit `96172fc9`), and `/update` moves an installed plugin when the kit moves the pin. `/firewall` and `/doctor` say whether it is installed: without it the project has no sandbox and no guard. [Installing it, turning it off and its project policy](docs/firewall.md#safe-ai-skill-install-policy-and-opting-out).
+The kit pins safe-ai-skill **1.3.9** (commit `141dec14`), and `/update` moves an installed plugin when the kit moves the pin. `/firewall` and `/doctor` say whether it is installed: without it the project has no sandbox and no guard. [Installing it, turning it off and its project policy](docs/firewall.md#safe-ai-skill-install-policy-and-opting-out).
 
 ### Firewall tiers
 

@@ -66,7 +66,7 @@ It is Relaxed without the two kit denies that obstruct work on the kit: the hook
 
 Without safe-ai-skill installed and enabled there is no sandbox and no guard: only the kit's few rules below, and `/firewall`, `/doctor` and the session-start line say so. A plugin install of the kit has no `security.json`, so safe-ai-skill runs at your own tier there. An `--agents` install has no Claude Code hooks, rules or sandbox; what each other agent enforces is in [other-agents.md](other-agents.md).
 
-The kit pins the plugin version it is tested with: **1.3.8**, commit `96172fc9` in [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json), with the kit's `.safe-ai-skill/policy.yaml`. A plugin release reaches kit users only when the kit moves that pin.
+The kit pins the plugin version it is tested with: **1.3.9**, commit `141dec14` in [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json), with the kit's `.safe-ai-skill/policy.yaml`. A plugin release reaches kit users only when the kit moves that pin.
 
 ## safe-ai-skill: install, policy and opting out
 
