@@ -23,10 +23,11 @@ Run the thirteen checks below, then report. Status values: `OK` healthy, `WARN` 
 - FAIL `-` prefix (uninitialized): `git submodule update --init --recursive`
 - WARN `+` prefix (checkout differs from the recorded SHA): `git submodule update --recursive`, or `/resync` if intentional
 
-**5. Environment keys.** Expected names come from `.env.example`, which is tracked and holds no values. What is actually set comes from the names-and-presence helper, which prints one `KEY set|empty` line per key and never a value. Do not read `.env`: a value read into the transcript has already left the machine, and High denies the read, as safe-ai-skill does at High.
+**5. Environment keys.** Expected names come from `.env.example`, which is tracked and holds no values. What is actually set comes from `safe-ai-skill env keys`, which prints one line per key, `set`, `empty` or `placeholder`, and never a value. Do not read `.env`: a value read into the transcript has already left the machine, and safe-ai-skill denies the read from Medium.
 ```bash
 grep -oE '^[A-Z_]+=' .env.example 2>/dev/null | tr -d = | sort -u   # expected names
-bash .claude/bin/env-keys.sh 2>/dev/null || echo "HELPER_UNAVAILABLE"
+[ -f .env ] || echo "NO_ENV"
+safe-ai-skill env keys 2>/dev/null || echo "HELPER_UNAVAILABLE"
 ```
 The core `colosseum` skill is the one credential that is not an env key: it signs in through a helper that keeps the token in the OS store. Check it the same way the skill does, which neither reads nor prints a credential:
 ```bash
@@ -34,9 +35,9 @@ npx --yes @colosseum-org/copilot-connect status 2>&1 | tail -3 || echo "HELPER_U
 ```
 - `n/a` when there is no network or npx is unavailable.
 - WARN no connection: `npx @colosseum-org/copilot-connect login` (Node 20+; `--device` where no browser can open). Until then the colosseum skill has nothing to query.
-- `n/a — skipped (firewall tier denies .env reads)` when the helper is missing or exits non-zero: list the expected names and stop. A gate doing its job is never a `FAIL`.
-- WARN key missing or empty: `/setup-mcp` (MCP keys) or edit `.env` by hand
-- FAIL the helper reports no `.env` at all: `cp .env.example .env`, then `/setup-mcp`
+- `n/a — skipped (safe-ai-skill unavailable, check 11)` on `HELPER_UNAVAILABLE` with a `.env` present: list the expected names and stop.
+- WARN key missing, `empty` or `placeholder`: `/setup-mcp` (MCP keys) or edit `.env` by hand
+- FAIL `NO_ENV`: `cp .env.example .env`, then `/setup-mcp`
 
 **6. Kit version vs upstream.**
 ```bash
@@ -72,17 +73,13 @@ grep -qE '"solana-ai-kit@[^"]*"[[:space:]]*:[[:space:]]*true' .claude/settings.j
 OK with exactly one of the two, `n/a` with neither. WARN with both; the fix is to pick one: `/plugin uninstall solana-ai-kit` (keeps the full install's permissions/sandbox policy and ext/ submodules), or remove the project `.claude/` and rely on the plugin, which carries neither. Report user-scope enablement as `unknown` whenever check 9 shows the read fence on — a plugin enabled only in `~/.claude/settings.json` is invisible then, and `/plugin` is where the user can see it.
 `DUAL_INSTALL` (a regular install beside an `--agents` one) is OK and works, but add one line to the report naming which side is governed, since this is where symmetry gets assumed: the rules, sandbox and hooks in `.claude/settings.json` bind Claude Code sessions only, and Codex, opencode or any other harness reading `.agents/` runs against the same repo, keys and clusters with none of them. There is no fix to offer.
 
-**9. Firewall tier.** `.claude/security.json` declares the tier; `bash .claude/bin/firewall.sh apply` writes the generated `permissions` + `sandbox` block into `.claude/settings.json` and records the exact rule strings it wrote in `enforced.ruleIds`. Read both files, edit neither.
+**9. Firewall tier.** `.claude/security.json` declares the tier; `bash .claude/bin/firewall.sh apply` writes the kit's generated `permissions` block into `.claude/settings.json` and records the exact rule strings it wrote in `enforced.ruleIds`. The apply also writes the tier into the `tier:` line of `.safe-ai-skill/policy.yaml`: safe-ai-skill (check 11) reads it there as a floor, not from `security.json`, and writes the sandbox into `.claude/settings.local.json`. `firewall.sh show` names a policy whose tier differs (`drift`). Read the files, edit none.
 ```bash
 python3 - <<'PY'
 import json, pathlib
 def load(p):
     f = pathlib.Path(p)
     return json.loads(f.read_text()) if f.is_file() else {}
-def fence(d):
-    for src in (d.get("permissions") or {}, d):
-        if "blockReadsOutsideWorkingDirectories" in src:
-            return src["blockReadsOutsideWorkingDirectories"]
 sec, cfg = load(".claude/security.json"), load(".claude/settings.json")
 loc = load(".claude/settings.local.json")
 perms = cfg.get("permissions") or {}
@@ -99,8 +96,8 @@ def tier(r):  # the maintainer tier is written as relaxed plus "maintainer": tru
 print("declared:", tier(sec) or (sec.get("declared") or {}).get("tier") or "none")
 print("enforced:", tier(enf) or "none")
 print("live_rules:", len(live), "recorded:", len(rec), "absent:", len(rec - live))
-print("fence:", fence(cfg), "fence_local:", fence(loc))
-print("sandbox:", (cfg.get("sandbox") or {}).get("enabled"), "sandbox_local:", (loc.get("sandbox") or {}).get("enabled"))
+print("sandbox:", (cfg.get("sandbox") or {}).get("enabled"), "sandbox_local:", (loc.get("sandbox") or {}).get("enabled"),
+      "sandbox_user:", (load(pathlib.Path.home() / ".claude/settings.json").get("sandbox") or {}).get("enabled"))
 print("full_install:", pathlib.Path(".claude/VERSION").is_file())
 print("config_dir:", pathlib.Path(".claude/VERSION").parent.name)
 want = 0
@@ -110,30 +107,27 @@ for line in (pathlib.Path(".claude/bin/firewall.sh").read_text().splitlines()
         want = int("".join(c for c in line.split("=", 1)[1] if c.isdigit()) or 0)
         break
 print("rule_set:", enf.get("ruleSetVersion") or 0, "shipped:", want)
-mcp = [r for r in (perms.get("deny") or []) if r.startswith("mcp__")]
-print("mcp_denies:", len(mcp))
 PY
 bash .claude/bin/firewall.sh show 2>/dev/null | grep 'keypair\.json'
 ```
 These states look alike and are not. Read them in this order; stop at the first that matches.
 - `n/a` `config_dir: .agents`: an `--agents` install, which ships no `security.json`, no firewall and no `settings.json`, because no harness parses permission rules or a hooks array under `.agents/`. There is no tier to check and nothing to fix; enforcement needs a regular install run under Claude Code.
-- FAIL declared or enforced `maintainer`: **the kit's maintainer tier is in force**, so the agent can rewrite the guard hooks in `.claude/hooks/` and run `claude mcp add`, and `git submodule` runs unsandboxed. It exists only for working on the solana-ai-kit repository itself. Lead the whole report with this row, above the table, even in the kit repo: it is easy to forget once the kit work is done, and the next commit would fail `validate.sh` on it. Fix: `bash .claude/bin/firewall.sh apply relaxed`
-- `n/a` declared `off`: the user chose no firewall. Nothing is generated and nothing is wrong — do not offer a fix.
-- WARN `live_rules: 0` and `full_install: False`: this is the plugin path — the plugin ships `hooks/hooks.json` only, so no permission or sandbox policy is installable and no tier applies. Hooks still gate deploys. For a tier, do a full install: `bash <(curl -fsSL https://raw.githubusercontent.com/solanabr/ai-kit/main/install.sh)`
+- FAIL declared or enforced `maintainer`: **the kit's maintainer tier is in force**, so the agent can rewrite the hook scripts in `.claude/hooks/` and the safe-ai-skill policy in `.safe-ai-skill/`. It exists only for working on the solana-ai-kit repository itself. Lead the whole report with this row, above the table, even in the kit repo: it is easy to forget once the kit work is done, and the next commit would fail `validate.sh` on it. Fix: `bash .claude/bin/firewall.sh apply relaxed`
+- `n/a` declared `off`: the kit adds no rule but the hook-script deny, and safe-ai-skill runs at the user's own tier (check 11). Nothing is wrong — do not offer a fix. If the user wants the firewall itself off, that is `safe-ai-skill tier off`, in their own terminal.
+- WARN `live_rules: 0` and `full_install: False`: this is the plugin path — no kit tier applies, and safe-ai-skill runs at the user's own tier, with its Solana rules off until `solana: on` is in its policy, user-wide in `~/.safe-ai-skill/policy.yaml` (check 11). For a tier, do a full install: `bash <(curl -fsSL https://raw.githubusercontent.com/solanabr/ai-kit/main/install.sh)`
 - FAIL `live_rules: 0` and `full_install: True`: a full install whose `settings.json` lost its policy block. Regenerate: `bash .claude/bin/firewall.sh apply`
 - WARN `live_rules` > 0 and `declared: none`: rules are present but no tier is recorded — an install from before the firewall. Pick the default: `/firewall relaxed`
-- WARN declared `high` and `fence_local: False` (or `sandbox_local: False`): `.claude/settings.local.json` outranks the project file for both, so High's read fence is off and its guarantee is not in force. Drop the override: `python3 -c "import json;p='.claude/settings.local.json';d=json.load(open(p));(d.get('permissions') or {}).pop('blockReadsOutsideWorkingDirectories',None);d.pop('blockReadsOutsideWorkingDirectories',None);(d.get('sandbox') or {}).pop('enabled',None);json.dump(d,open(p,'w'),indent=2)"`
+- WARN `sandbox`, `sandbox_local` or `sandbox_user` is `False`: safe-ai-skill writes no sandbox while any settings file sets `sandbox.enabled` to false, so the tier's read and write fence is off. Name the file; the user decides. In the project files the fix is to drop the key: `python3 -c "import json;p='<file>';d=json.load(open(p));(d.get('sandbox') or {}).pop('enabled',None);json.dump(d,open(p,'w'),indent=2)"`
 - FAIL `declared` ≠ `enforced`: a tier was declared but the generated rules are still the old tier's. Re-apply: `bash .claude/bin/firewall.sh apply`
 - FAIL `absent` > 0: rules the last apply recorded are missing from `settings.json` — hand-edited, or a partial merge. Same fix: `bash .claude/bin/firewall.sh apply`
-- WARN `rule_set` < `shipped`: the tier was generated by an older rule set, so rules added since then are not in force, and rules dropped since then still are. Below 2, `medium`/`high` are not denying `context-mode`'s code executor; below 3, no tier is denying edits to `.safe-ai-skill/policy.yaml`; below 4, `high` is not denying Cloudflare's `execute`; below 5, no tier is denying the `--receive-pack`/`--upload-pack`/`--exec` git transport overrides or `gh issue delete`, and `medium`/`high` are not denying `gh api`; below 6, no tier is denying `gh repo delete` or `git config alias.*` (a git alias makes the dangerous verb vanish from every later command line), and `medium`/`high` are not denying Playwright's `browser_run_code_unsafe` and `browser_network_request`, nor `high` its `browser_evaluate`; below 7, no tier is denying `git --config-env` (the `git -c` code-execution route reading its value from an environment variable) or `git reflog delete`/`drop`, and `high` is not denying the file tools a repository's `.git/config` and `.git/hooks/`; below 8, `medium` is not denying writes to the project's `.env` and its variants, nor `high` reads of them; below 9, no tier has the permission rule for `git --exec-path=` (git running the helpers it finds in a directory the command names); the egress hook already blocks it from Relaxed up; below 10, every tier still denies `git -C <dir>` outright, every nested `claude` (`claude --version` included), `git branch -D`, `kill -9`/`pkill`/`killall`, container removal and `bash -c` (so memsearch's recall cannot run at any tier), `relaxed` still denies `gh` its host file inside the sandbox, and `medium`/`high` are not denying `docker volume rm` or `docker compose down -v`; below 11, `high` does not ask before a workflow starts or before a command is retried outside the sandbox; below 12, no tier denies `solana transfer`, `spl-token burn`/`close` or the other every-tier on-chain denies when a global option comes first (`solana -um transfer`), nor `solana close-vote-account` or `solana authorize-nonce-account`; below 13, every tier still denies a `git -c` that comes straight after `git` or after `git -C <dir>`, whatever its value, so auditor-skill's `git -c core.fsmonitor=false <subcommand>` is refused, as is `-c core.hooksPath=/dev/null`; below 14, no tier denies `dash -c` or `ksh -c`, nor the keychain tool by path, `/usr/bin/security`; below 15, the credential rules predate safe-ai-skill's shared list: `medium` and `high` do not deny the cloud CLIs' token stores, no tier denies a wallet extension's IndexedDB store or `cat` of the dotenvx and varlock key stores, and `off` and `relaxed` still refuse `solana transfer`, `spl-token burn` and the rest of the on-chain group on every cluster, devnet and a local validator included. `/update` re-applies automatically; to do it now: `bash .claude/bin/firewall.sh apply`
-- WARN declared `medium` or `high` and `mcp_denies: 0`: the MCP executor denies are missing for a tier that should have them. Same fix: `bash .claude/bin/firewall.sh apply`. `medium` carries 7 of them and `high` 9 — the two extra are `mcp__cloudflare__execute` and `mcp__playwright__browser_evaluate`, which `high` denies and `medium` deliberately does not. The count does not depend on which servers are attached: a tool-name deny is a string in `settings.json` either way.
-- OK otherwise: report the tier and the rule count. At `relaxed` on rule set 10 or later, add one line saying what it leaves open that `medium` and `high` close: `gh`'s host file, `~/.config/gh/hosts.yml`, readable inside the sandbox so `gh` can start there — by every process the agent runs, a token in it included, while safe-ai-skill refuses the Read and Grep tools on it (check 11) — and a skill's set-up line may run `bash -c`, which is what lets memsearch's recall run. The wallet and every other credential file stay denied at every tier.
+- WARN `rule_set` < `shipped`: the tier was generated by an older rule set, so rules added since then are not in force, and rules dropped since then still are. Below 2, `medium`/`high` are not denying `context-mode`'s code executor; below 3, no tier is denying edits to `.safe-ai-skill/policy.yaml`; below 4, `high` is not denying Cloudflare's `execute`; below 5, no tier is denying the `--receive-pack`/`--upload-pack`/`--exec` git transport overrides or `gh issue delete`, and `medium`/`high` are not denying `gh api`; below 6, no tier is denying `gh repo delete` or `git config alias.*` (a git alias makes the dangerous verb vanish from every later command line), and `medium`/`high` are not denying Playwright's `browser_run_code_unsafe` and `browser_network_request`, nor `high` its `browser_evaluate`; below 7, no tier is denying `git --config-env` (the `git -c` code-execution route reading its value from an environment variable) or `git reflog delete`/`drop`, and `high` is not denying the file tools a repository's `.git/config` and `.git/hooks/`; below 8, `medium` is not denying writes to the project's `.env` and its variants, nor `high` reads of them; below 9, no tier has the permission rule for `git --exec-path=` (git running the helpers it finds in a directory the command names); the egress hook already blocks it from Relaxed up; below 10, every tier still denies `git -C <dir>` outright, every nested `claude` (`claude --version` included), `git branch -D`, `kill -9`/`pkill`/`killall`, container removal and `bash -c` (so memsearch's recall cannot run at any tier), `relaxed` still denies `gh` its host file inside the sandbox, and `medium`/`high` are not denying `docker volume rm` or `docker compose down -v`; below 11, `high` does not ask before a workflow starts or before a command is retried outside the sandbox; below 12, no tier denies `solana transfer`, `spl-token burn`/`close` or the other every-tier on-chain denies when a global option comes first (`solana -um transfer`), nor `solana close-vote-account` or `solana authorize-nonce-account`; below 13, every tier still denies a `git -c` that comes straight after `git` or after `git -C <dir>`, whatever its value, so auditor-skill's `git -c core.fsmonitor=false <subcommand>` is refused, as is `-c core.hooksPath=/dev/null`; below 14, no tier denies `dash -c` or `ksh -c`, nor the keychain tool by path, `/usr/bin/security`; below 15, the credential rules predate safe-ai-skill's shared list: `medium` and `high` do not deny the cloud CLIs' token stores, no tier denies a wallet extension's IndexedDB store or `cat` of the dotenvx and varlock key stores, and `off` and `relaxed` still refuse `solana transfer`, `spl-token burn` and the rest of the on-chain group on every cluster, devnet and a local validator included; below 16, the file tools' allow rules are the `Read(*)` forms, which Claude Code v2.1.317 and later warns about at every session start and which reach different paths on different versions, and on Linux and WSL2 no `cargo` command starts in the sandbox for a user without a `~/.cargo/config.toml`; below 17, the kit still writes a sandbox block of its own beside safe-ai-skill's, and its own copies of safe-ai-skill's denies, which override safe-ai-skill's verdicts: destructive git, `gh secret set` and the default signer on a test cluster are denied where safe-ai-skill asks, and every tier, Off included, keeps them. `/update` re-applies automatically; to do it now: `bash .claude/bin/firewall.sh apply`
+- OK otherwise: report the tier and the rule count. At `relaxed`, add one line saying what it leaves open that `medium` and `high` close: the project's `.env` is readable to the agent, and a skill's set-up line may run `bash -c`, which is what lets memsearch's recall run.
 
 Whatever the row, each line the last command prints is a FAIL of its own: the `Read()` deny or sandbox `denyRead` it names keeps sandboxed commands from reading `target/deploy/*-keypair.json`, and `anchor build`, `keys` and `deploy`, refused that read, write a new keypair over the file, so the program id changes. No tier writes such a rule and `/update` leaves it in place, so removing it is the user's step. Until then nobody should run anchor in this project. Fix, with the file and the rule from the line: `python3 -c "import json;p='<file>';d=json.load(open(p));d['permissions']['deny'].remove('<rule>');json.dump(d,open(p,'w'),indent=2,ensure_ascii=False)"`, or `d['sandbox']['filesystem']['denyRead']` for a sandbox entry.
 
 Whatever the row, a tier change only binds the next session: permission rules are read at session start.
 
-**10. Retired guards.** `secrets-guard.sh` and `fetch-exec-guard.sh` are retired: safe-ai-skill (check 11) gates the credential reads, the download-and-run commands and the nested Claude Code launches they covered, with the kit's raise-only entries in `.safe-ai-skill/policy.yaml`. `/update` deletes their scripts while they are unmodified kit copies and keeps an edited one. It never removes a `settings.json` entry, and an entry exits 0 when its script is gone, so a leftover entry costs nothing.
+**10. Retired guards.** The kit's four guard hooks are retired: `secrets-guard.sh` and `fetch-exec-guard.sh` first, then `onchain-guard.sh` and `egress-guard.sh` (hook set 6). safe-ai-skill (check 11) gates what they covered — credential reads, download-and-run commands, nested Claude Code launches, on-chain writes, git, `gh`, publishes and requests that carry secrets — with the kit's entries in `.safe-ai-skill/policy.yaml`: `solana: on`, which turns its Solana rules on, and the raise-only ones. `/update` deletes their scripts while they are unmodified kit copies and keeps an edited one. It never removes a `settings.json` entry, and an entry exits 0 when its script is gone, so a leftover entry costs nothing.
 ```bash
 python3 - <<'PY'
 import json, pathlib
@@ -141,26 +135,29 @@ def load(p):
     f = pathlib.Path(p)
     return json.loads(f.read_text()) if f.is_file() else {}
 hooks = load(".claude/settings.json").get("hooks") or {}
-names = ("secrets-guard.sh", "secrets-guard.awk", "fetch-exec-guard.sh", "fetch-exec-guard.awk")
+names = ("secrets-guard.sh", "secrets-guard.awk", "fetch-exec-guard.sh", "fetch-exec-guard.awk",
+         "onchain-guard.sh", "onchain-guard.awk", "onchain-cluster.awk", "egress-guard.sh",
+         "egress-guard.awk", "kit-code-size.awk")
 print("scripts:", ", ".join(n for n in names if pathlib.Path(".claude/hooks", n).is_file()) or "none")
 print("entries:", sum(1 for es in hooks.values() if isinstance(es, list) for e in es
                       for h in (e.get("hooks") or [])
-                      if any(g in (h.get("command") or "") for g in ("secrets-guard", "fetch-exec-guard"))))
+                      if any(g in (h.get("command") or "") for g in ("secrets-guard", "fetch-exec-guard",
+                                                                     "onchain-guard", "egress-guard"))))
 print("hook_set:", int(load(".claude/security.json").get("hookSetVersion") or 0))
 print("full_install:", pathlib.Path(".claude/VERSION").is_file())
 print("config_dir:", pathlib.Path(".claude/VERSION").parent.name)
 PY
 ```
 Read these in order; stop at the first that matches.
-- `n/a` `full_install: False`: the plugin path. The plugin's `hooks/hooks.json` registers neither guard.
-- OK `scripts: none`: neither guard runs, and safe-ai-skill does their work (check 11). `entries` above 0 is harmless: each entry exits 0 without its script.
+- `n/a` `full_install: False`: the plugin path. The plugin's `hooks/hooks.json` registers none of them.
+- OK `scripts: none`: no retired guard runs, and safe-ai-skill does their work (check 11). `entries` above 0 is harmless: each entry exits 0 without its script.
 - `n/a` `config_dir: .agents`: nothing registers hooks in an `--agents` install, so the files are inert. They can be deleted.
-- WARN `hook_set` below 5: this install predates the retirement. Run `/update`; it deletes the unmodified scripts and names any it kept.
-- WARN `entries` above 0 and check 11 does not report safe-ai-skill installed and enabled: `/update` keeps these guards running until it is, because they still gate credential reads and downloads here. Fix check 11 first, then run `/update`, which retires them.
+- WARN `hook_set` below 6: this install predates the last retirement. Run `/update`; it deletes the unmodified scripts and names any it kept.
+- WARN `entries` above 0 and check 11 does not report safe-ai-skill installed and enabled: `/update` keeps these guards running until it is, because they are still the only guards here. Fix check 11 first, then run `/update`, which retires them.
 - WARN `entries` above 0: `/update` kept an edited copy, and `settings.json` still runs it beside safe-ai-skill, so each call is gated twice, and where the guard asks, the ask overrides an allow safe-ai-skill gives. Ask the user whether they still want it; if not, delete the files `scripts` lists.
 - OK otherwise: the files `scripts` lists are on disk, but nothing runs them. They can be deleted.
 
-**11. safe-ai-skill.** The kit's security plugin: it gates mainnet, authority and value-moving actions, MCP tools included, and pins skills and MCPs at session start. A full install enables it in `.claude/settings.json`, but Claude Code installs a plugin from an external source only when each user runs the install, so "enabled" and "installed" are separate questions. Claude Code's install list is an internal file, read best-effort; never run `claude` here.
+**11. safe-ai-skill.** The kit's firewall: its hooks gate commands, files and MCP tools at the project's tier, with its Solana rules on and the tier set through the kit's `.safe-ai-skill/policy.yaml` (`solana: on`, `tier:`), it writes Claude Code's sandbox, and it pins skills and MCPs at session start. Without it the project has no sandbox and no guard. A full install enables it in `.claude/settings.json`, but Claude Code installs a plugin from an external source only when each user runs the install, so "enabled" and "installed" are separate questions. Claude Code's install list is an internal file, read best-effort; never run `claude` here.
 ```bash
 python3 - <<'PY'
 import json, os, pathlib, platform, re
@@ -212,10 +209,10 @@ PY
 ```
 Read these in order; stop at the first that matches.
 - `n/a` no `.claude/` directory: an `--agents` install. Its hooks are Claude Code only; vet add-ons with `npx @stbr/safe-ai-skill add skill|mcp <source>`.
-- WARN `enabled: False`: turned off in `settings.local.json`. That is a choice: report it and offer no fix.
+- WARN `enabled: False`: turned off in `settings.local.json`. That is a choice, and it turns the firewall off: no sandbox, no guard, only the kit's few rules. Report it, say that, and offer no fix.
 - WARN `platform` is not `Darwin`, `Linux` or `Windows` (Git Bash): safe-ai-skill has no engine build here, so its gates fail open with a notice and only Solana CLI calls still ask. Report it; there is no fix.
 - WARN `installed: unknown`: Claude Code's install list is unreadable here (High's read fence covers `~/`). Ask the user to run `claude plugin list` in their own shell.
-- FAIL `installed: no` and `enabled: True`: enabled but not installed, so none of its gates run. In the user's shell, in this directory: `claude plugin marketplace update stbr || claude plugin marketplace add https://github.com/solanabr/ai-kit.git; claude plugin install safe-ai-skill@stbr --scope project`. The refresh comes first because a copy of the marketplace registered before the kit listed safe-ai-skill cannot find it, and `marketplace add` leaves a registered copy as it is; where none is registered, the refresh fails and the add registers it.
+- FAIL `installed: no` and `enabled: True`: enabled but not installed, so none of its gates run and there is no sandbox. In the user's shell, in this directory: `claude plugin marketplace update stbr || claude plugin marketplace add https://github.com/solanabr/ai-kit.git; claude plugin install safe-ai-skill@stbr --scope project`. The refresh comes first because a copy of the marketplace registered before the kit listed safe-ai-skill cannot find it, and `marketplace add` leaves a registered copy as it is; where none is registered, the refresh fails and the add registers it.
 - WARN `installed: no` and `enabled: None` and `full_install: True`: an install from before safe-ai-skill was core. The same install command enables it too.
 - WARN `behind_pin` other than `none`: an install this project runs is older than the kit's pin, listed as scope and version. Claude Code updates neither a plugin nor this marketplace by itself. In the user's shell, in this directory, for each scope listed: `claude plugin marketplace update stbr && claude plugin update safe-ai-skill@stbr --scope <scope>`.
 - OK otherwise: report its scope, version and sha. A version above `pinned` is fine: the marketplace follows the kit's main branch, which can be ahead of this install's kit.
@@ -237,7 +234,6 @@ want = [("SessionStart", "decisions-inject.sh"), ("SubagentStart", "decisions-in
         ("PreToolUse", "decisions-guard.sh")]
 print("wired:", sum(has(e, s) for e, s in want), "of", len(want))
 print("missing:", ", ".join("%s/%s" % (e, s) for e, s in want if not has(e, s)) or "none")
-print("guards:", sum(has("PreToolUse", g) for g in ("onchain-guard", "egress-guard")))
 print("scripts:", all(pathlib.Path(".claude/hooks", s).is_file() for _, s in want))
 print("guard_files:", all(pathlib.Path(".claude/hooks", f).is_file() for f in ("decisions-guard.awk", "lib-tokenize.awk", "lib-headless.sh")))
 print("hook_set:", load(".claude/security.json").get("hookSetVersion") or 0)
@@ -275,9 +271,8 @@ PY
 Read these in order; stop at the first that matches.
 - `n/a` `config_dir: .agents`: an `--agents` install has no `settings.json` (check 9 says why), so nothing hands agents the list or checks their reports. `bin/decisions.sh` still records.
 - `n/a` `full_install: False`: the plugin path. The plugin's own `hooks/hooks.json` carries all four, so there is nothing to register in the project.
-- WARN `wired: 0` and `guards: 0`: no kit hook is registered at all, so the `hooks` array was emptied or rewritten by hand — **removed on purpose**. Report it and offer no fix.
 - WARN `scripts: False`: a decision hook's script is missing, and a registration whose script is gone runs nothing, silently. Usually **this install predates the decision hooks**; `/update` copies the scripts in and registers the ones the project lacks.
-- WARN `guard_files: False`: a file `decisions-guard.sh` reads is missing (`decisions-guard.awk`, `lib-tokenize.awk` or `lib-headless.sh`), so the guard lets every call through, silently, as the firewall guards do without their libraries. `/update` copies `hooks/` wholesale; run it.
+- WARN `guard_files: False`: a file `decisions-guard.sh` reads is missing (`decisions-guard.awk`, `lib-tokenize.awk` or `lib-headless.sh`), so the guard lets every call through, silently. `/update` copies `hooks/` wholesale; run it.
 - OK `wired: 5 of 5`: the hooks are live. `contract:` says whether the report check fires — `present`, an instruction file carries the subagent line, so every kit agent is held to the five labels; `briefs`, no instruction file does, but the agent-workflow commands (`/implement`, `/parallel`, `/research`, `/decide`) still brief their agents with the labels, so those are held and any other agent steps aside; `absent`, nothing asks for the labels, so the check steps aside for every agent (the line was never merged in, or the commands were removed). Informational, not a fault. Report check 13's state beside it.
 - WARN `wired: 0` and `hook_set` below 4: the scripts are on disk, but `/update`'s registration has not run since they shipped, or it skipped this project. Run `/update`; it prints `[registered]`, or `[skipped]` with the reason.
 - WARN `wired: 0`: `/update` registered them and they were removed since — **removed on purpose**. Report it and offer no fix; the kit re-registers them only when a later version changes its hook set.

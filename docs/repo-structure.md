@@ -33,8 +33,8 @@ What is in the kit repository, which parts reach an installed project, and how a
     ├── agents/                  # 15 specialized agents
     ├── commands/                # 54 workflow commands
     ├── bin/                     # update.sh, kit-ref.sh, skills.sh, firewall.sh, decisions.sh,
-    │                            # report-page.sh, env-keys.sh, resync.sh and their helpers
-    ├── hooks/                   # Firewall guards (onchain, egress) and the decision-record hooks
+    │                            # report-page.sh, resync.sh and their helpers
+    ├── hooks/                   # The decision-record hooks and their shared readers
     ├── skills/
     │   ├── SKILL.md                 # Skill hub: routes each task to the files to read
     │   ├── ext/                     # Skill packs, one git submodule each (see docs/skill-packs.md)

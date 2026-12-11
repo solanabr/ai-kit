@@ -132,8 +132,8 @@ else
 fi
 
 # --- Retired guards: an unedited copy is removed, an edited one is kept and named ---
-# secrets-guard and fetch-exec-guard left the kit when safe-ai-skill took over what they
-# gated. The hooks/ copy never deletes, so update.sh removes a file only while it is a
+# The kit's guards left it when safe-ai-skill took over what they gated: secrets-guard and
+# fetch-exec-guard first, then onchain-guard and egress-guard. The hooks/ copy never deletes, so update.sh removes a file only while it is a
 # version the kit shipped, CRs aside. Unedited copies come from the kit's history, from
 # before the last commit that touched them; without it (shallow clone) skip those, loudly.
 echo "[retired guards]"
@@ -147,6 +147,15 @@ if [ -n "$LAST_FE" ] \
   HOOK_HIST_OK=yes
 fi
 rm -f "$TEMP_DIR/fe.awk" "$TEMP_DIR/fe.sh"
+LAST_OC="$(git -C "$REPO_ROOT" rev-list -1 HEAD -- .claude/hooks/onchain-guard.sh 2>/dev/null)" || LAST_OC=""
+if [ "$HOOK_HIST_OK" = yes ] && [ -n "$LAST_OC" ] \
+   && git -C "$REPO_ROOT" show "$LAST_OC^:.claude/hooks/onchain-guard.sh" > "$TEMP_DIR/.claude/hooks/onchain-guard.sh" 2>/dev/null \
+   && git -C "$REPO_ROOT" show "$LAST_OC^:.claude/hooks/egress-guard.awk" > "$TEMP_DIR/eg.awk" 2>/dev/null; then
+  sed 's/$/\r/' "$TEMP_DIR/eg.awk" > "$TEMP_DIR/.claude/hooks/egress-guard.awk"
+else
+  HOOK_HIST_OK=no
+fi
+rm -f "$TEMP_DIR/eg.awk"
 printf '#!/bin/sh\n# my own secrets checks\nexit 0\n' > "$TEMP_DIR/.claude/hooks/secrets-guard.sh"
 # Until safe-ai-skill is installed and enabled the guards are what gates credential reads
 # and downloads, so they stay, unedited copies included, and the report says why. The
@@ -169,6 +178,8 @@ if [ "$HOOK_HIST_OK" = yes ]; then
   assert_contains "$DRY_HOOKS" "[would remove] .claude/hooks/fetch-exec-guard.awk" "--dry-run reports an unedited retired guard"
   assert_contains "$DRY_HOOKS" "[would remove] .claude/hooks/fetch-exec-guard.sh" "--dry-run matches a CRLF copy of a retired guard"
   assert_file_exists "$TEMP_DIR/.claude/hooks/fetch-exec-guard.awk" "--dry-run leaves the unedited retired guard in place"
+  assert_contains "$DRY_HOOKS" "[would remove] .claude/hooks/onchain-guard.sh" "--dry-run reports an unedited on-chain guard"
+  assert_contains "$DRY_HOOKS" "[would remove] .claude/hooks/egress-guard.awk" "--dry-run matches a CRLF copy of the egress guard's awk"
 else
   echo "  SKIP: removal of unedited retired guards needs the kit's git history (shallow clone)"
 fi
@@ -176,17 +187,50 @@ fi
 if [ "$HOOK_HIST_OK" = yes ]; then
   assert_file_not_exists "$TEMP_DIR/.claude/hooks/fetch-exec-guard.awk" "Unedited retired guard removed by update"
   assert_file_not_exists "$TEMP_DIR/.claude/hooks/fetch-exec-guard.sh" "Unedited retired guard with CRLF endings removed by update"
+  assert_file_not_exists "$TEMP_DIR/.claude/hooks/onchain-guard.sh" "Unedited on-chain guard removed by update"
+  assert_file_not_exists "$TEMP_DIR/.claude/hooks/egress-guard.awk" "Unedited egress guard awk with CRLF endings removed by update"
 fi
 assert_file_exists "$TEMP_DIR/.claude/hooks/secrets-guard.sh" "Edited retired guard kept by update"
+# onchain-guard and egress-guard also wait for safe-ai-skill's Solana rules, which only
+# solana: on turns on. An edited policy without solana gets the line from /update, and then
+# they go; where it cannot be written (a linked policy), they stay, the project's only
+# on-chain gate, and the report says why. HOME is a throwaway: ~/.safe-ai-skill/policy.yaml
+# turns the rules on too.
+if [ "$HOOK_HIST_OK" = yes ]; then
+  SOL_HOME="$TEMP_DIR/sol-home"; mkdir -p "$SOL_HOME"
+  SOL_POLICY="$TEMP_DIR/.safe-ai-skill/policy.yaml"
+  git -C "$REPO_ROOT" show "$LAST_OC^:.claude/hooks/onchain-guard.sh" > "$TEMP_DIR/.claude/hooks/onchain-guard.sh"
+  printf 'supply_chain:\n  exec_install_scripts: deny\nsecrets:\n  deny_read_globs: ["~/.ssh/**"]\n' > "$SOL_POLICY"
+  DRY_SOL="$(cd "$TEMP_DIR" && HOME="$SOL_HOME" CLAUDE_CONFIG_DIR="$CC_SAS" SOLANA_AI_KIT_LOCAL_SRC="$REPO_ROOT" bash .claude/bin/update.sh --dry-run 2>&1)"
+  assert_contains "$DRY_SOL" "[would set] .safe-ai-skill/policy.yaml: tier: relaxed and solana: on" "--dry-run names the solana: on an edited policy lacks"
+  assert_contains "$DRY_SOL" "[would remove] .claude/hooks/onchain-guard.sh" "...and the on-chain guard that then goes"
+  OUT="$(cd "$TEMP_DIR" && HOME="$SOL_HOME" CLAUDE_CONFIG_DIR="$CC_SAS" SOLANA_AI_KIT_LOCAL_SRC="$REPO_ROOT" bash .claude/bin/update.sh 2>&1)"
+  assert_contains "$OUT" "[set] .safe-ai-skill/policy.yaml: tier: relaxed and solana: on" "update.sh writes solana: on into an edited policy that sets no solana"
+  assert_file_not_exists "$TEMP_DIR/.claude/hooks/onchain-guard.sh" "...and then removes the unedited on-chain guard"
+  git -C "$REPO_ROOT" show "$LAST_OC^:.claude/hooks/onchain-guard.sh" > "$TEMP_DIR/.claude/hooks/onchain-guard.sh"
+  printf 'supply_chain:\n  exec_install_scripts: deny\n' > "$TEMP_DIR/team-policy.yaml"
+  rm -f "$SOL_POLICY" && ln -s "$TEMP_DIR/team-policy.yaml" "$SOL_POLICY"
+  OUT="$(cd "$TEMP_DIR" && HOME="$SOL_HOME" CLAUDE_CONFIG_DIR="$CC_SAS" SOLANA_AI_KIT_LOCAL_SRC="$REPO_ROOT" bash .claude/bin/update.sh 2>&1)"
+  assert_file_exists "$TEMP_DIR/.claude/hooks/onchain-guard.sh" "a linked policy without solana: on keeps the on-chain guard"
+  assert_contains "$OUT" "onchain-guard.sh" "...naming it"
+  assert_contains "$OUT" "these are this project's only on-chain gate" "...and saying why"
+  assert_eq "$(printf 'supply_chain:\n  exec_install_scripts: deny')" "$(cat "$TEMP_DIR/team-policy.yaml")" "...and writes nothing through the link"
+  mkdir -p "$SOL_HOME/.safe-ai-skill" && printf 'solana: on\n' > "$SOL_HOME/.safe-ai-skill/policy.yaml"
+  OUT="$(cd "$TEMP_DIR" && HOME="$SOL_HOME" CLAUDE_CONFIG_DIR="$CC_SAS" SOLANA_AI_KIT_LOCAL_SRC="$REPO_ROOT" bash .claude/bin/update.sh 2>&1)"
+  assert_file_not_exists "$TEMP_DIR/.claude/hooks/onchain-guard.sh" "solana: on in the user's own ~/.safe-ai-skill/policy.yaml is enough"
+  rm -f "$SOL_POLICY" && cp "$REPO_ROOT/.safe-ai-skill/policy.yaml" "$SOL_POLICY"
+  rm -rf "$SOL_HOME" "$TEMP_DIR/team-policy.yaml"
+fi
 rm -rf "$TEMP_DIR/.claude/hooks/secrets-guard.sh" "$CC_NONE" "$CC_SAS"
 # The list of retired versions is pasted by hand as well. It must hold every version of the
-# four files in the kit's history, as shipped and as an --agents install rewrote it, or an
+# retired files in the kit's history, as shipped and as an --agents install rewrote it, or an
 # unedited copy would be kept as if the user had edited it. Needs full history.
 if [ "$(git -C "$REPO_ROOT" rev-parse --is-shallow-repository 2>/dev/null)" = false ]; then
   LISTED_HOOK="$(sed -n '/^RETIRED_HOOK_BLOBS="/,/"$/p' "$REPO_ROOT/.claude/bin/update.sh" \
     | sed -e 's/^RETIRED_HOOK_BLOBS="//' -e 's/"$//')"
   MISSING_HOOK=""
-  for f in secrets-guard.sh secrets-guard.awk fetch-exec-guard.sh fetch-exec-guard.awk; do
+  for f in secrets-guard.sh secrets-guard.awk fetch-exec-guard.sh fetch-exec-guard.awk \
+           onchain-guard.sh onchain-guard.awk onchain-cluster.awk egress-guard.sh egress-guard.awk kit-code-size.awk; do
     for c in $(git -C "$REPO_ROOT" rev-list HEAD -- ".claude/hooks/$f"); do
       git -C "$REPO_ROOT" show "$c:.claude/hooks/$f" > "$TEMP_DIR/retired.v" 2>/dev/null || continue
       for b in "$(git hash-object "$TEMP_DIR/retired.v")" \

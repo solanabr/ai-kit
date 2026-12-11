@@ -1,1 +1,0 @@
-../../.claude/hooks/egress-guard.sh

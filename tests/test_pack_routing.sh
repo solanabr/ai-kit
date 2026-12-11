@@ -138,7 +138,7 @@ report("bash .claude/bin/skills.sh add" in text, "the map gives the pinned-exten
 # It suggests; the user installs.
 report("on a yes" in text, "the map installs only on the user's yes")
 report("safe-ai-skill add skill" in text, "an add-on goes through the safe-ai-skill gate first")
-report("env-keys.sh" in text and "never a value" in text,
+report("safe-ai-skill env keys" in text and "never a value" in text,
        "key presence is checked with the names-and-presence helper, not by reading .env")
 
 # This description loads in every session and every subagent, so it carries a tighter budget

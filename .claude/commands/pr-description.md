@@ -21,8 +21,8 @@ Write the pull request for the current branch. `$ARGUMENTS` may name an issue an
 ## Rules
 
 - About 1,500 characters of body. Facts over adjectives. No secrets, keypair paths or RPC URLs carrying a key.
-- No AI attribution or `Co-Authored-By` trailer, as in `/quick-commit`.
-- Run `gh pr create --title "<title>" --body-file <file>` only when the user asks in this session, after they have pushed. Never push and never merge: `egress-guard.sh` makes `gh pr merge` an approval prompt at Medium and a deny at High.
+- No AI attribution, `Co-Authored-By` trailer or claude.ai session link, as in `/quick-commit`, and none in a PR comment or issue you write either.
+- Run `gh pr create --title "<title>" --body-file <file>` only when the user asks in this session, after they have pushed. Never push and never merge: safe-ai-skill makes `gh pr merge` an approval prompt at Medium and a deny at High.
 
 ## Output
 

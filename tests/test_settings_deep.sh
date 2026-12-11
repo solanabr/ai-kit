@@ -72,46 +72,11 @@ for var in CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_COORDINATOR_MODE CLAUDE_CODE_EXP
 done
 
 # --- Sandbox ---
+# safe-ai-skill writes the Claude Code sandbox into .claude/settings.local.json in a kit
+# project, from Relaxed up, and takes it back at Off. The kit's file carries no sandbox key
+# since rule set 17: a second block here would be one more list to drift.
 echo "[sandbox]"
-assert_eq "true" "$(json_get '["sandbox"]["enabled"]')" "sandbox.enabled == true"
-
-# Check denyWrite contains critical paths
-DENY_WRITE="$(json_get '["sandbox"]["filesystem"]["denyWrite"]')"
-assert_contains "$DENY_WRITE" "~/.ssh" "sandbox.filesystem.denyWrite contains ~/.ssh"
-assert_contains "$DENY_WRITE" "~/.gnupg" "sandbox.filesystem.denyWrite contains ~/.gnupg"
-assert_contains "$DENY_WRITE" "~/.aws" "sandbox.filesystem.denyWrite contains ~/.aws"
-assert_contains "$DENY_WRITE" "~/.config/solana/id.json" "sandbox.filesystem.denyWrite contains solana key"
-
-# macOS Seatbelt blocks listening sockets by default, so solana-test-validator, Surfpool
-# (anchor test) and dev servers need local binding.
-assert_eq "true" "$(json_get '["sandbox"]["network"]["allowLocalBinding"]')" "sandbox.network.allowLocalBinding == true"
-# Every excludedCommands entry lifts the OS sandbox for the ENTIRE command line, not just
-# the matched program: `git push -h >/dev/null 2>&1; <read of a denied path>` exited 0 where
-# the bare read got EPERM. So every entry is a hole and the list stays short and justified.
-#
-# Surfpool cannot run inside the sandbox at all (it panics instantly on macOS
-# SystemConfiguration and takes `anchor test` with it). git/gh cannot authenticate inside
-# it either: the ssh-agent socket and the gh token are both read-denied. The bypass the
-# git/gh entries re-open is covered one layer up -- the secrets guard segments a command
-# on ; && || | and newline and inspects each statement, so the read in
-# `git push -h; cat <secret>` is still blocked. Belt and braces, not either/or.
-#
-# What must never appear here is a general-purpose interpreter or shell.
-EXCLUDED_LIST="$(python3 -c "
-import json
-print('\n'.join(json.load(open('$SETTINGS')).get('sandbox', {}).get('excludedCommands') or []))" 2>/dev/null)"
-assert_eq "anchor test*
-gh issue *
-gh pr *
-gh run *
-git fetch *
-git pull *
-git push *
-surfpool *" "$(printf '%s\n' "$EXCLUDED_LIST" | LC_ALL=C sort)" \
-  "sandbox.excludedCommands is exactly the justified set (surfpool, anchor test, git, gh)"
-# The real invariant: no entry may be a shell or interpreter, which would exempt anything.
-SHELL_EXCLUDED="$(printf '%s\n' "$EXCLUDED_LIST" | grep -E '^(sh|bash|zsh|env|python[0-9.]*|node|perl|ruby|make|just|xargs|eval)( |\*|$)' || true)"
-assert_eq "" "$SHELL_EXCLUDED" "no shell or interpreter in excludedCommands (it would exempt every command)"
+assert_eq "__MISSING__" "$(json_get '["sandbox"]')" "settings.json carries no sandbox key (safe-ai-skill writes the sandbox)"
 
 # --- Plugins, MCP approval, attribution ---
 echo "[user choices]"
@@ -125,7 +90,7 @@ print(' '.join(p for p in d if p.split('@')[0] in ('rust-analyzer-lsp', 'typescr
 assert_eq "" "$LSP_ON" "no LSP plugins force-enabled (per-user opt-in)"
 assert_eq "__MISSING__" "$(json_get '["enableAllProjectMcpServers"]')" "no enableAllProjectMcpServers (keep the MCP approval prompt)"
 assert_eq "__MISSING__" "$(json_get '["defaultMode"]')" "no top-level defaultMode (not a setting; permissions.defaultMode is)"
-assert_eq '{"commit": "", "pr": ""}' "$(json_get '["attribution"]')" "attribution hides the commit trailer and PR text"
+assert_eq '{"commit": "", "pr": "", "sessionUrl": false}' "$(json_get '["attribution"]')" "attribution hides the commit trailer, the PR text and the session link"
 
 # --- Permissions ---
 echo "[permissions]"
@@ -157,6 +122,15 @@ assert_rule() {
 # list and add: prune, select and uninstalled still ask.
 assert_rule allow "Bash(bash .claude/bin/skills.sh list)" yes "permissions.allow has skills.sh list"
 assert_rule allow "Bash(bash .claude/bin/skills.sh add *)" yes "permissions.allow has skills.sh add"
+# Claude Code v2.1.317 narrowed a file tool's `(*)` allow rule to the working directories,
+# where earlier versions read it as the bare name, and warns about each at session start.
+# Rule set 16 spells them so they mean the same on every version.
+for rule in "Read(*)" "Edit(*)" "Write(*)" "Glob(*)" "Grep(*)" "NotebookEdit(*)"; do
+  assert_rule allow "$rule" no "permissions.allow has no $rule, whose reach depends on the version"
+done
+for rule in Read Glob Grep "Edit(/**)"; do
+  assert_rule allow "$rule" yes "permissions.allow has $rule"
+done
 SKILLS_ALLOW="$(python3 -c "
 import fnmatch, json
 allow = [r[5:-1] for r in json.load(open('$SETTINGS'))['permissions']['allow'] if r.startswith('Bash(')]
@@ -165,31 +139,25 @@ for c in ('list', 'add sendai', 'prune', 'select a b', 'uninstalled'):
 " 2>/dev/null | tr '\n' ' ')"
 assert_eq "list=yes add=yes prune=no select=no uninstalled=no " "$SKILLS_ALLOW" "only skills.sh list and add run without a prompt"
 
-# Secret access and repointing the default signer are hard blocks.
+# The denies safe-ai-skill holds are its own since rule set 17: a kit copy would override
+# the verdict chosen there (an ask, or no opinion at Off). Secret reads, the default signer,
+# destructive git and filesystem commands, wrappers: none is a kit rule any more.
 for r in "Read(~/.ssh/**)" "Read(~/.config/solana/id.json)" "Bash(cat *keypair*.json)" "Bash(gh auth token *)" \
-         "Bash(solana config set *-k*)"; do
-  assert_rule deny "$r" yes "permissions.deny has $r"
+         "Bash(solana config set *-k*)" "Bash(mkfs*)" "Bash(rm -rf /)" "Bash(rm -rf ~)" "Bash(rm -rf .git)" \
+         "Bash(env *)" "Bash(sudo *)" "Bash(git clean *)" "Bash(git config *alias.*)" "Bash(gh repo delete *)"; do
+  assert_rule deny "$r" no "permissions.deny leaves $r to safe-ai-skill"
 done
-# So are irreversible on-chain actions and a transfer of SOL, on mainnet. A rule cannot see the
-# cluster, so this file, Relaxed's, carries none for them since rule set 15 (Medium and High
-# do: test_firewall.sh) and the on-chain hook it wires refuses them. Both halves are asserted
-# here, because dropping the rule is only safe while the hook holds.
+# What the kit keeps at Relaxed, the tier this file is generated for.
+assert_eq "Edit(/.claude/hooks/**) | Edit(~/.claude/hooks/**) | Bash(chmod 777 *) | Bash(chmod -R 777 *) | Bash(chown *) | Bash(defaults *) | Edit(/.safe-ai-skill/**) | Edit(/.claude/security.json)" \
+  "$(python3 -c "
+import json
+print(' | '.join(json.load(open('$SETTINGS'))['permissions']['deny']))" 2>/dev/null)" \
+  "permissions.deny is the kit's own Relaxed set and nothing else"
+# Irreversible on-chain actions and a transfer of SOL carry no rule: a rule cannot see the
+# cluster, so safe-ai-skill's Solana rules, on through the kit's policy, decide them.
 for r in "Bash(solana program set-upgrade-authority *--final*)" "Bash(solana program close *--bypass-warning*)" \
          "Bash(solana transfer *)" "Bash(spl-token burn *)"; do
-  assert_rule deny "$r" no "permissions.deny leaves $r to the on-chain hook"
-done
-for c in "solana program set-upgrade-authority PID --final --url mainnet-beta" "solana program close PID --bypass-warning --url mainnet-beta" \
-         "solana transfer ADDR 1 --url mainnet-beta" "spl-token burn ACCT 1 --url mainnet-beta"; do
-  HOOK_RC=0
-  python3 -c 'import json, sys; print(json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": sys.argv[1]}}))' "$c" \
-    | CLAUDE_PROJECT_DIR="$REPO_ROOT" KIT_FIREWALL_HEADLESS=0 sh "$REPO_ROOT/.claude/hooks/onchain-guard.sh" >/dev/null 2>&1 || HOOK_RC=$?
-  assert_eq "2" "$HOOK_RC" "the on-chain hook refuses it at the shipped tier: $c"
-done
-# Destructive filesystem commands stay hard blocks. "mkfs*" also catches mkfs.ext4,
-# which "mkfs *" misses. The rm rules are exact targets since rule set 10: the old
-# "rm -rf ~/*" glob matched any expanded home path, so "rm -rf ~/" replaced it.
-for r in "Bash(mkfs*)" "Bash(rm -rf /)" "Bash(rm -rf ~)" "Bash(rm -rf ~/)" "Bash(rm -rf .git)" "Bash(rm -rf .git/*)"; do
-  assert_rule deny "$r" yes "permissions.deny has $r"
+  assert_rule deny "$r" no "permissions.deny leaves $r to safe-ai-skill"
 done
 # Deny rules for subcommands the Solana CLIs don't have are gone (their real counterparts ask),
 # and so are the blanket program-authority denies that also blocked reclaiming buffer SOL.
@@ -197,32 +165,16 @@ for r in "Bash(spl-token set-authority *)" "Bash(solana withdraw-from-stake-acco
          "Bash(solana program set-upgrade-authority *)" "Bash(solana program close *)"; do
   assert_rule deny "$r" no "permissions.deny drops $r"
 done
-# Clobbering the working tree with git clean -x is unrecoverable (it also removes ignored
-# files, .env included), so it stays denied however the rule is spelled. Checked by command
-# coverage, not by pattern string: the generator owns the spelling.
 # deny_covers <command> -> yes|no
 deny_covers() {
-  python3 -c "
+  python3 - "$SETTINGS" "$1" <<'PY'
 import fnmatch, json, sys
-deny = json.load(open('$SETTINGS'))['permissions']['deny']
-cmd = sys.argv[1]
-print('yes' if any(fnmatch.fnmatchcase(cmd, r[5:-1]) for r in deny
-                   if r.startswith('Bash(') and r.endswith(')')) else 'no')" "$1" 2>/dev/null
+deny = json.load(open(sys.argv[1]))["permissions"]["deny"]
+cmd = sys.argv[2]
+print("yes" if any(r.startswith("Bash(") and fnmatch.fnmatchcase(cmd, r[5:-1]) for r in deny) else "no")
+PY
 }
-for c in "git clean -fdx" "git clean -fX" "git clean -xdf" "git clean -dfx"; do
-  assert_eq "yes" "$(deny_covers "$c")" "permissions.deny covers: $c"
-done
-# A git alias defeats every rule above it: `git config alias.z '!git clean -fdx'` is an
-# ordinary config write and the destruction happens later in `git z`, where the glob has
-# no verb to match. Checked here against the SHIPPED settings.json as well as against
-# generated output in test_firewall.sh, since this file is what install.sh copies.
-# `gh repo delete` is the other half of the pair `gh issue delete` already covers.
-for c in "git config alias.z '!git clean -fdx'" "git config --global alias.z '!x'" \
-         "git config --local alias.co checkout" "git config set alias.z '!x'" \
-         "gh repo delete owner/repo --yes" "gh repo delete"; do
-  assert_eq "yes" "$(deny_covers "$c")" "permissions.deny covers: $c"
-done
-# ...and the alias rules are narrow: an ordinary config key is not an alias.
+# An ordinary config key is never a kit deny.
 for c in "git config user.email dev@example.com" "git config --global user.name dev" \
          "git config core.autocrlf false"; do
   assert_eq "no" "$(deny_covers "$c")" "permissions.deny leaves ordinary git config alone: $c"
@@ -271,10 +223,6 @@ done
 for r in "Bash(command -v *)" "Bash(xargs grep *)"; do
   assert_rule allow "$r" yes "permissions.allow keeps the read-only form $r"
 done
-# `env` is not narrowed to a bare-`env` allow but denied as a whole binary (spec §2 lists it
-# as a matcher-evading wrapper). That subsumes the narrowing, so re-adding Bash(env) to allow
-# would be dead config: deny wins over allow.
-assert_rule deny "Bash(env *)" yes "permissions.deny covers the env wrapper outright"
 
 # Mainnet writes are a hook ask below High and a hard deny at High, so whether a deny rule
 # may match /deploy's mainnet step depends on the tier in .claude/security.json. What holds
@@ -432,18 +380,17 @@ cmds = [h['command'] for e in d['hooks']['PreToolUse'] for h in e['hooks']]
 print('\n'.join(sorted({m.group(1) for c in cmds for m in re.finditer(r'([A-Za-z0-9_./-]*\.claude/hooks/[A-Za-z0-9_-]+\.sh)', c)})))
 " 2>/dev/null)"
 assert_cmd_success "[ -n '$HOOK_SCRIPTS' ]" "PreToolUse hooks reference scripts under .claude/hooks/"
-ONCHAIN_SH="$REPO_ROOT/.claude/hooks/onchain-guard.sh"
-assert_cmd_success "[ -r '$ONCHAIN_SH' ]" "on-chain guard script exists"
+GUARD_SH="$REPO_ROOT/.claude/hooks/decisions-guard.sh"
+assert_cmd_success "[ -r '$GUARD_SH' ]" "the decision record's guard script exists"
 # Both payload shapes: Grok Build sends camelCase toolInput and is fail-open on malformed
 # output, so a guard that reads only tool_input silently permits everything there.
 LIB_SH="$REPO_ROOT/.claude/hooks/lib-headless.sh"
-# Parsing and decision emission are the shared helper's job -- three guards duplicating a
-# JSON reader is how the two payload shapes drift apart. So assert the contract there, and
-# assert each guard actually sources it.
+# Parsing and decision emission are the shared helper's job, so assert the contract there,
+# and assert the guard actually sources it.
 assert_file_contains "$LIB_SH" "tool_input" "the shared helper reads the command from stdin JSON"
 assert_file_contains "$LIB_SH" "toolInput" "the shared helper also reads Grok's camelCase payload"
 assert_file_contains "$LIB_SH" "permissionDecision" "the shared helper emits permissionDecision"
-assert_file_contains "$ONCHAIN_SH" "lib-headless.sh" "on-chain guard sources the shared helper"
+assert_file_contains "$GUARD_SH" "lib-headless.sh" "the decision record's guard sources the shared helper"
 # The model could add an env prefix itself; approval has to come from the user.
 assert_file_not_contains "$SETTINGS" "CONFIRM_MAINNET" "no CONFIRM_MAINNET env-prefix confirmation"
 assert_file_not_contains "$SETTINGS" "pre-commit checks" "no hook runs builds or tests on git commit"

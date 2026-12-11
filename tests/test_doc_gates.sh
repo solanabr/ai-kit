@@ -39,7 +39,8 @@ source "$SCRIPT_DIR/helpers.sh"
 #      can be added without the table saying what it gates. README.md's Firewall-tiers
 #      table is held to the weaker half of the same contract: every backticked literal in
 #      its on-chain/destructive column must resolve to a deny rule at that row's own tier,
-#      or to some guard.
+#      or to some guard. A row or cell that credits safe-ai-skill, whose gates its own
+#      repository tests, names no literal for it: the kit's suite cannot resolve them.
 #
 # Backticks in the gate table therefore mean "literal command text some mechanism must
 # cover". Metasyntax — a metavariable, the name of a command form — stays outside them,
@@ -469,10 +470,17 @@ else:
         if tier is None:
             bad("a README Firewall-tiers row names no tier: %r" % cells[0])
             continue
-        lits = re.findall(r"`([^`]+)`", cells[idx] if idx < len(cells) else "")
+        cell = cells[idx] if idx < len(cells) else ""
+        lits = re.findall(r"`([^`]+)`", cell)
+        # safe-ai-skill's gates are tested in its own repository; a cell that credits it
+        # pins nothing here, and any literal it names must still be a kit deny at that tier.
+        sas = "safe-ai-skill" in cell
         if not lits:
-            bad("README's %s row promises nothing in its %s column, so nothing is pinned"
-                % (tier, COL))
+            if sas:
+                ok("README's %s row credits safe-ai-skill for its %s column" % (tier, COL))
+            else:
+                bad("README's %s row promises nothing in its %s column, so nothing is pinned"
+                    % (tier, COL))
             continue
         miss = [l for l in lits
                 if not rule_covers(l, rules(tier, "deny")) and not guard_covers(l, any_corpus)]
