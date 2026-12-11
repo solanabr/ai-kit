@@ -77,7 +77,7 @@ done
 assert_eq '{"csharp-lsp@claude-plugins-official": false, "my-plugin@my-market": true}' \
   "$(json_at "$SETTINGS" enabledPlugins)" "kit LSP plugins removed; the user's plugin choices kept"
 assert_eq "false" "$(json_at "$SETTINGS" includeCoAuthoredBy)" "attribution setting untouched"
-assert_eq "true" "$(json_at "$SETTINGS" sandbox enabled)" "sandbox policy untouched"
+assert_eq "$(json_at "$REPO_ROOT/.claude/settings.json" permissions deny)" "$(json_at "$SETTINGS" permissions deny)" "permission policy untouched"
 MCP_LEFT="$(python3 -c "import json; print(' '.join(sorted(json.load(open('$MCP'))['mcpServers'])))")"
 assert_eq "context-mode context7 helius my-server playwright solana-dev" "$MCP_LEFT" "kit MCP servers removed; user and user-edited servers kept (context-mode is a default again, so it stays)"
 

@@ -374,24 +374,6 @@ words: my token is $TOKEN
 EOF
 assert_eq "1" "$RC" "credentials are refused on stdin too"
 assert_eq "$N" "$(entries)" "no refused stdin add wrote an entry"
-# The route has to stay open: if a guard starts blocking a heredoc that a script file
-# reads as data, recording any decision about credential paths stops working.
-HD_CMD="bash .claude/bin/decisions.sh add --kind decision --stdin <<'EOF'
-question: Which files stay denied?
-decision: ~/.ssh, ~/.config/solana/id.json, ~/.npmrc and .env stay denied; cat ~/.ssh/id_rsa is never run.
-words: keys, funds, mainnet, money are mine
-EOF"
-HD_PAYLOAD="$(python3 -c 'import json, sys; print(json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": sys.argv[1]}}))' "$HD_CMD")"
-for tier in off relaxed high; do
-  for guard in onchain-guard egress-guard; do
-    set +e
-    HD_OUT="$(cd "$MAIN" && printf '%s' "$HD_PAYLOAD" | CLAUDE_PROJECT_DIR="$MAIN" KIT_FIREWALL_TIER="$tier" KIT_FIREWALL_HEADLESS=0 \
-      sh "$REPO_ROOT/.claude/hooks/$guard.sh" 2>&1)"
-    HD_RC=$?
-    set -e
-    assert_eq "0:" "$HD_RC:$HD_OUT" "$guard stays silent on a --stdin heredoc naming credential paths ($tier)"
-  done
-done
 
 echo "[credentials]"
 BYTES="[$(i=0; s=""; while [ "$i" -lt 64 ]; do s="$s$(( (i * 37) % 256 )),"; i=$((i + 1)); done; printf '%s' "${s%,}")]"

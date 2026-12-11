@@ -13,7 +13,7 @@ Four servers are on by default in `.mcp.json`. Claude Code asks once per project
 | **Context7** | Up-to-date library documentation | Nothing |
 | **context-mode** | Keeps large tool output out of the context window | Node 22.5+ |
 
-**context-mode also runs code.** Its `ctx_execute` tools run shell, Python, JavaScript and more in a subprocess outside the OS sandbox. The kit's guards check those payloads as they check shell commands. Relaxed allows the executor; Medium and High deny the executor and indexer tools by name and keep search and stats. The only way to drop the executor at Relaxed is to remove the server from `.mcp.json`, which drops the compression too. [What the gating does not cover](firewall.md#what-the-tiers-do-not-do).
+**context-mode also runs code.** Its `ctx_execute` tools run shell, Python, JavaScript and more in a subprocess outside the OS sandbox. safe-ai-skill checks those payloads as it checks shell commands. Relaxed allows the executor; Medium and High refuse the executor and indexer tools by name and keep search and stats. The only way to drop the executor at Relaxed is to remove the server from `.mcp.json`, which drops the compression too. [What the gating does not cover](firewall.md#what-the-tiers-do-not-do).
 
 ### Optional MCP servers
 
@@ -239,7 +239,7 @@ Change the word and restart Claude Code. To set it for yourself rather than the 
 
 ## Settings the kit leaves to you
 
-`.claude/settings.json` holds the kit's security policy: the sandbox and permission rules (generated from the [firewall tier](../README.md#firewall-tiers), so change them with `/firewall`), the hooks, attribution, and the `stbr` marketplace that provides safe-ai-skill. The hooks are the session banner (which also tells Claude the RPC host, the wallet and the tier), the two firewall guards ([firewall.md](firewall.md)) and the [decision-record hooks](decisions.md#how-it-reaches-agents).
+`.claude/settings.json` holds the kit's part of the security policy: its allow list and its few deny rules (generated from the [firewall tier](../README.md#firewall-tiers), so change them with `/firewall`), the hooks, attribution, and the `stbr` marketplace that provides safe-ai-skill, which writes the sandbox into `.claude/settings.local.json` ([firewall.md](firewall.md)). The hooks are the session banner (which also tells Claude the RPC host, the wallet and the tier) and the [decision-record hooks](decisions.md#how-it-reaches-agents).
 
 Everything else is yours. Set it with the command shown, or in `.claude/settings.local.json`, which `/update` never touches:
 

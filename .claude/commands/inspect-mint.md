@@ -9,7 +9,7 @@ Inspect the mint in $ARGUMENTS: what it takes to integrate, and who can still ch
 | Input | Notes |
 |---|---|
 | `mint` | Required. |
-| `rpc` or `cluster` | Default mainnet. Prefer the project's provider (`HELIUS_API_KEY` in `.env`: `https://mainnet.helius-rpc.com/?api-key=<key>`); public RPCs rate-limit. |
+| `rpc` or `cluster` | Default mainnet. At Relaxed, through the project's Helius key when `.env` holds `HELIUS_API_KEY`: the script reads it itself (`--env-file` below), so the key never reaches the transcript. Otherwise the public RPC, which rate-limits, or a URL the user gives. |
 | `for` | `integrate` (default: a program, frontend or venue accepting the mint) or `issue` (an issuer reviewing their own mint before launch). |
 
 ## 1. Decode from raw bytes
@@ -27,11 +27,13 @@ The scratch directory lives under `$HOME/.cache`, not `$TMPDIR`, because the run
 Write this block to `inspect-mint.mjs` in the directory you installed into — the kit ships no such file, so it has to be written before the run line below resolves (adjust that path if you installed at the project root).
 
 ```js
-// node inspect-mint.mjs <mint> [rpc-url]: decode a mint from raw bytes (RPC jsonParsed can drop extensions)
+// node [--env-file=.env] inspect-mint.mjs <mint> [rpc-url]: decode a mint from raw bytes (RPC jsonParsed can drop extensions)
 import { address, createSolanaRpc, fetchEncodedAccount, unwrapOption } from '@solana/kit';
 import { decodeMint, findExtraAccountMetaListPda, TOKEN_PROGRAM_ADDRESS, TOKEN_2022_PROGRAM_ADDRESS } from '@solana-program/token-2022';
 
-const [mintArg, url = 'https://api.mainnet-beta.solana.com'] = process.argv.slice(2);
+const [mintArg, urlArg] = process.argv.slice(2);
+const key = process.env.HELIUS_API_KEY;
+const url = urlArg ?? (key ? `https://mainnet.helius-rpc.com/?api-key=${key}` : 'https://api.mainnet-beta.solana.com');
 const rpc = createSolanaRpc(url);
 const mint = address(mintArg);
 const account = await fetchEncodedAccount(rpc, mint);
@@ -54,8 +56,11 @@ const plain = (_, v) => typeof v === 'bigint' ? v.toString() : v instanceof Map 
 console.log(JSON.stringify({ mint, program: is2022 ? 'Token-2022' : 'SPL Token', epoch, ...data, extensions, hookMetaList }, plain, 2));
 ```
 
+From the project root. At the Relaxed firewall tier, add `--env-file=.env` when the project has a `.env`, so the script reads `HELIUS_API_KEY` itself. From Medium, safe-ai-skill refuses handing `.env` to a script from outside the project, so run without it: the public RPC, or an RPC URL the user gives as the second argument.
+
 ```bash
-node "$HOME/.cache/solana-ai-kit/inspect-mint/inspect-mint.mjs" <MINT> <RPC_URL>
+node --env-file=.env "$HOME/.cache/solana-ai-kit/inspect-mint/inspect-mint.mjs" <MINT>   # Relaxed, with a .env
+node "$HOME/.cache/solana-ai-kit/inspect-mint/inspect-mint.mjs" <MINT> [<RPC_URL>]          # otherwise
 ```
 
 If `[provider] cluster` in Anchor.toml is mainnet, safe-ai-skill asks before this run, because it can't tell a Node script that only reads from one that sends. Tell the user first that this one signs and sends nothing, so they can approve it. In a background or headless run nobody can, so print the line with `!` in front for the user to run and continue from its output.

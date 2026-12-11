@@ -63,7 +63,7 @@ Pass options after `bash -s --` when piping, e.g. `curl -fsSL https://aikit.supe
 
 | Added | What it is |
 |-------|------------|
-| `.claude/` | Agents, commands, skills, scripts (`bin/`), guard hooks, `settings.json` (permissions, sandbox, hooks) and `security.json` (the firewall tier in force) |
+| `.claude/` | Agents, commands, skills, scripts (`bin/`), the decision-record hooks, `settings.json` (permissions, hooks) and `security.json` (the firewall tier in force). safe-ai-skill writes the sandbox into `settings.local.json` |
 | `CLAUDE.md` | The project instructions, copied from `CLAUDE-solana.md` |
 | `.mcp.json` | The default MCP servers |
 | `.env`, `.env.example`, `.env.schema` | API keys (empty until `/setup-mcp`), and a [varlock](configuration.md#secrets-with-varlock) schema that names each key without values |

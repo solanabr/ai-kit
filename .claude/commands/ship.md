@@ -33,7 +33,7 @@ When every PR an order covers is merged, the order is spent: say so under Done, 
 
 ## Tiers
 
-`egress-guard.sh` lets `gh pr merge` through silently at Relaxed, asks at Medium and denies it at High, and a bypassed permission mode skips the ask. Below High these rules are the only gate, so they hold at every tier. At High, give the user the exact merge commands to run.
+safe-ai-skill lets `gh pr merge` through silently at Relaxed, asks at Medium and denies it at High, and a bypassed permission mode skips the ask. Below High these rules are the only gate, so they hold at every tier. At High, give the user the exact merge commands to run.
 
 ## Output
 

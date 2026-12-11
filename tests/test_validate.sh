@@ -145,7 +145,7 @@ cp "$TEMP_DIR/security.json.orig" "$TEMP_DIR/.claude/security.json"
 python3 -c 'import json, sys
 d = json.load(open(sys.argv[1]))
 d["permissions"]["deny"] = [r for r in d["permissions"]["deny"] if r not in ("Edit(/.claude/hooks/**)", "Bash(claude mcp add*)", "Edit(/.safe-ai-skill/**)")]
-d["sandbox"]["excludedCommands"].append("git submodule *")
+d.setdefault("sandbox", {}).setdefault("excludedCommands", []).append("git submodule *")
 json.dump(d, open(sys.argv[1], "w"), indent=2)' "$TEMP_DIR/.claude/settings.json"
 OUT="$(cd "$TEMP_DIR" && bash validate.sh 2>&1)" && RC=0 || RC=$?
 assert_eq "1" "$RC" "validate.sh fails when settings.json carries the maintainer rules under another tier name"

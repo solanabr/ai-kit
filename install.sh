@@ -408,6 +408,17 @@ if [ -f "$TEMP_DIR/repo/.claude/settings.json" ] && [ ! -f "$TARGET_DIR/$CONFIG_
   SETTINGS_FRESH=true
 fi
 
+# safe-ai-skill project policy: its Solana rules on, the project's tier, and the kit's
+# extra denies (download-and-run from unlisted hosts; reads of shell history, ~/.ssh and
+# key containers). Written once, never overwritten, and before the firewall below, whose
+# apply writes the tier into it. Claude Code only: its hooks don't run under --agents.
+POLICY=".safe-ai-skill/policy.yaml"
+if [ "$AGENTS_ONLY" = false ] && [ -f "$TEMP_DIR/repo/$POLICY" ] && [ ! -f "$TARGET_DIR/$POLICY" ]; then
+  mkdir -p "$TARGET_DIR/.safe-ai-skill"
+  cp "$TEMP_DIR/repo/$POLICY" "$TARGET_DIR/$POLICY"
+  ok "Created $POLICY (safe-ai-skill's Solana rules, the tier, the kit's extra denies)"
+fi
+
 # ── Agentic firewall (Claude Code only — see AGENTS_SKIP_FILES above) ───────
 # security.json records the tier; bin/firewall.sh turns it into the permissions
 # and sandbox block in settings.json. Protected like settings.json, and a
@@ -457,14 +468,30 @@ with open(sys.argv[1], "w", encoding="utf-8") as f:
 # Contract: `firewall.sh apply [<tier>]` regenerates the block in settings.json.
 # The tier is already recorded, so the bare form is equivalent; both spellings are
 # tried rather than letting a naming difference leave a fresh install unprotected.
+# --no-policy: an apply that names its tier may lower safe-ai-skill's, and install never
+# does; firewall.sh policy below writes it, keeping a higher tier the file names.
 run_firewall_apply() {
-  (cd "$TARGET_DIR" && CLAUDE_PROJECT_DIR="$TARGET_DIR" bash "$FIREWALL_SH" apply "$TIER" >/dev/null 2>&1) \
-    || (cd "$TARGET_DIR" && CLAUDE_PROJECT_DIR="$TARGET_DIR" bash "$FIREWALL_SH" apply >/dev/null 2>&1) \
-    || (cd "$TARGET_DIR" && CLAUDE_PROJECT_DIR="$TARGET_DIR" bash "$FIREWALL_SH" set "$TIER" >/dev/null 2>&1)
+  (cd "$TARGET_DIR" && CLAUDE_PROJECT_DIR="$TARGET_DIR" bash "$FIREWALL_SH" apply "$TIER" --no-policy >/dev/null 2>&1) \
+    || (cd "$TARGET_DIR" && CLAUDE_PROJECT_DIR="$TARGET_DIR" bash "$FIREWALL_SH" apply --no-policy >/dev/null 2>&1) \
+    || (cd "$TARGET_DIR" && CLAUDE_PROJECT_DIR="$TARGET_DIR" bash "$FIREWALL_SH" set "$TIER" --no-policy >/dev/null 2>&1)
 }
+
+tier_rank() { case "$1" in medium) echo 2 ;; high) echo 3 ;; *) echo 1 ;; esac; }  # safe-ai-skill never runs below relaxed
+# The tier the project's safe-ai-skill policy already names (a team's, or one set by hand),
+# as firewall.sh reads it; empty for none.
+POLICY_TIER=""
+if [ -f "$FIREWALL_SH" ]; then
+  POLICY_TIER="$(cd "$TARGET_DIR" && bash "$FIREWALL_SH" show 2>/dev/null \
+    | sed -nE 's/^its tier +: (relaxed|medium|high) .*/\1/p' | head -1)" || POLICY_TIER=""
+fi
 
 APPLY_FIREWALL=false
 if [ ! -f "$SECURITY_JSON" ]; then
+  # A project whose policy names a higher tier starts the kit there.
+  if [ "$TIER_EXPLICIT" = false ] && [ "$(tier_rank "$POLICY_TIER")" -gt "$(tier_rank "$TIER")" ]; then
+    TIER="$POLICY_TIER"
+    ok "Firewall tier $TIER, the tier $POLICY already names"
+  fi
   if [ -f "$TEMP_DIR/repo/.claude/security.json" ]; then
     cp "$TEMP_DIR/repo/.claude/security.json" "$SECURITY_JSON"
   else
@@ -496,21 +523,24 @@ elif run_firewall_apply; then
 else
   warn "Firewall tier recorded as $TIER, but firewall.sh apply failed — run /firewall $TIER"
 fi
+# The tier in safe-ai-skill's own setting, also where no apply ran above (an apply writes
+# it too). safe-ai-skill reads no kit file.
+# firewall.sh policy exits non-zero, saying why, when it cannot write the file (a link,
+# a form it does not edit, no python3): pass that on, since safe-ai-skill then runs without
+# the kit's tier.
+if [ -f "$FIREWALL_SH" ] && [ -f "$SECURITY_JSON" ]; then
+  if ! POLICY_OUT="$(cd "$TARGET_DIR" && bash "$FIREWALL_SH" policy 2>&1)"; then
+    POLICY_WHY="$(printf '%s\n' "$POLICY_OUT" | sed -n 's/^policy: WARNING: //p' | head -1)"
+    warn "safe-ai-skill does not have the kit's tier ($TIER): ${POLICY_WHY:-firewall.sh could not write it into $POLICY (python3 missing?). Run /firewall $TIER}"
+  elif [ "$(tier_rank "$POLICY_TIER")" -gt "$(tier_rank "$TIER")" ]; then
+    warn "$POLICY keeps tier $POLICY_TIER, above the kit's $TIER: install never lowers safe-ai-skill's tier. To lower it too: /firewall $TIER"
+  fi
+fi
 fi  # AGENTS_ONLY
 
 # MCP config: lives at project root as .mcp.json (Claude Code only reads this path)
 if [ -f "$TEMP_DIR/repo/.mcp.json" ] && [ ! -f "$TARGET_DIR/.mcp.json" ]; then
   cp "$TEMP_DIR/repo/.mcp.json" "$TARGET_DIR/.mcp.json"
-fi
-
-# safe-ai-skill project policy: the kit's extra denies (download-and-run from unlisted
-# hosts; reads of shell history, ~/.ssh and key containers). Written once, never
-# overwritten. Claude Code only: its hooks don't run under --agents.
-POLICY=".safe-ai-skill/policy.yaml"
-if [ "$AGENTS_ONLY" = false ] && [ -f "$TEMP_DIR/repo/$POLICY" ] && [ ! -f "$TARGET_DIR/$POLICY" ]; then
-  mkdir -p "$TARGET_DIR/.safe-ai-skill"
-  cp "$TEMP_DIR/repo/$POLICY" "$TARGET_DIR/$POLICY"
-  ok "Created $POLICY (the kit's extra safe-ai-skill denies)"
 fi
 
 # The safe-ai-skill plugin itself. settings.json enables it, but Claude Code installs a

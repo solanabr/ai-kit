@@ -254,16 +254,16 @@ settings_path, security_path = sys.argv[1], sys.argv[2]
 data = json.load(open(settings_path, encoding="utf-8"))
 pre = data["hooks"]["PreToolUse"]
 data["hooks"]["PreToolUse"] = [e for e in pre if not any(
-    "egress-guard.sh" in (h.get("command") or "") for h in e.get("hooks") or [])]
+    "decisions-guard.sh" in (h.get("command") or "") for h in e.get("hooks") or [])]
 data["hooks"]["PreToolUse"].append({"matcher": "*", "hooks": [
-    {"type": "command", "command": "sh ./tools/egress-guard.sh on-every-tool"}]})
+    {"type": "command", "command": "sh ./tools/decisions-guard.sh on-every-tool"}]})
 json.dump(data, open(settings_path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
 security = json.load(open(security_path, encoding="utf-8"))
 security["hookSetVersion"] = 0
 json.dump(security, open(security_path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
 PY
 run_update >/dev/null
-assert_eq "1" "$(guard_entries egress-guard.sh)" "an egress-guard.sh entry on every tool is not doubled"
+assert_eq "1" "$(guard_entries decisions-guard.sh)" "an decisions-guard.sh entry on every tool is not doubled"
 assert_file_contains "$SETTINGS" "on-every-tool" "the user's own entry is still the one that runs"
 
 # --- An install from hook set 3: every guard, no decision-record hooks yet --------
@@ -273,7 +273,7 @@ assert_file_contains "$SETTINGS" "on-every-tool" "the user's own entry is still 
 # hooks). The registration must run and add exactly the decision hooks. The second case
 # records today's own fingerprint beside set 3, so only the version gate can reopen the
 # registration: it fails if HOOK_SET_VERSION is left at 3. It starts from the kit's own
-# settings, as a fresh install has them, since the case above left egress-guard.sh on
+# settings, as a fresh install has them, since the case above left decisions-guard.sh on
 # the user's own entry.
 echo ""
 echo "[hook set 3 -> 4: the decision-record hooks reach an install at hook set 3]"
@@ -360,7 +360,7 @@ assert_file_contains "$SETTINGS" "with-my-own-flags" "the user's own invocation 
 #
 # /update judges a shipped entry already-run by the script it names and the tools its
 # matcher selects. named_tools reads only a plain `|` list, so without a probe set a
-# shipped `Bash|mcp__context-mode__.*` offered only Bash and a user entry on the MCP
+# shipped `Bash|…|mcp__context-mode__.*` offered only its plain tools and a user entry on the MCP
 # half read as not-running — a second full copy appended, against the CHANGELOG's
 # promise.
 echo ""
@@ -371,16 +371,16 @@ import json, sys
 sp, qp = sys.argv[1], sys.argv[2]
 d = json.load(open(sp, encoding="utf-8"))
 for e in d["hooks"]["PreToolUse"]:
-    if any("egress-guard.sh" in (h.get("command") or "") for h in e.get("hooks") or []):
+    if any("decisions-guard.sh" in (h.get("command") or "") for h in e.get("hooks") or []):
         e["matcher"] = "mcp__context-mode__.*"      # the user drops Bash, keeps the MCP half
 json.dump(d, open(sp, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
 s = json.load(open(qp, encoding="utf-8")); s["hookSetVersion"] = 0
 json.dump(s, open(qp, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
 PY
-assert_eq "1" "$(guard_entries egress-guard.sh)" "fixture: egress-guard runs once, on the MCP half"
+assert_eq "1" "$(guard_entries decisions-guard.sh)" "fixture: decisions-guard runs once, on the MCP half"
 run_update >/dev/null
-assert_eq "1" "$(guard_entries egress-guard.sh)" "a guard narrowed to its context-mode half is not doubled"
-assert_eq "1" "$(entries_on egress-guard.sh 'mcp__context-mode__.*')" "the user's narrowing is left in place"
+assert_eq "1" "$(guard_entries decisions-guard.sh)" "a guard narrowed to its context-mode half is not doubled"
+assert_eq "1" "$(entries_on decisions-guard.sh 'mcp__context-mode__.*')" "the user's narrowing is left in place"
 
 
 # --- An install with no settings.json is reported, not rebuilt --------------

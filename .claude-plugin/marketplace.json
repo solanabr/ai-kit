@@ -26,9 +26,9 @@
         "url": "https://github.com/solanabr/safe-ai-skill.git",
         "path": "plugins/safe-ai-skill",
         "ref": "main",
-        "sha": "8920686ba919faa9804c6d41297bfa8bcdaed527"
+        "sha": "141dec145f4d20ff9c37c3f5c0852ce46fd3bc38"
       },
-      "description": "Security firewall and supply-chain verifier (hooks): gates mainnet, value-moving and authority actions and secret reads, and pins installed skills and MCPs at session start. Core part of the kit: solana-ai-kit depends on it.",
+      "description": "The kit's firewall: hooks that gate mainnet, value-moving and authority actions, secret reads, git, publishing and data leaving the machine, Claude Code's sandbox at the project's tier, and a supply-chain check that pins installed skills and MCPs at session start. Core part of the kit: solana-ai-kit depends on it.",
       "category": "Security",
       "homepage": "https://github.com/solanabr/safe-ai-skill",
       "license": "MIT"

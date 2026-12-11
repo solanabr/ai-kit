@@ -4,9 +4,9 @@ The kit's skills are [Agent Skills](https://agentskills.io) folders, which most 
 
 | Agent | Install | It reads | Enforces the [firewall tier](firewall.md)? |
 |-------|---------|----------|--------------------------------------------|
-| Claude Code | `install.sh` (default) | `CLAUDE.md`, `.claude/`, `.mcp.json` | **Yes.** Permission rules, sandbox and hooks all apply |
-| Claude Code | [plugin](plugin.md) | The plugin's agents, commands, skills, MCP servers and hooks | **No tier.** Hooks only; [what still holds](#claude-code-plugin-install-what-is-enforced) |
-| Grok Build | default (`--agents` works too) | Claude Code's files, plus `AGENTS.md` and `.agents/skills/`, once you trust the folder | **Hooks only, and partly.** [Caveats](#grok-build) |
+| Claude Code | `install.sh` (default) | `CLAUDE.md`, `.claude/`, `.mcp.json` | **Yes.** safe-ai-skill's hooks and sandbox, and the kit's permission rules |
+| Claude Code | [plugin](plugin.md) | The plugin's agents, commands, skills, MCP servers and hooks | **No kit tier.** safe-ai-skill at your own tier; [what still holds](#claude-code-plugin-install-what-is-enforced) |
+| Grok Build | default (`--agents` works too) | Claude Code's files, plus `AGENTS.md` and `.agents/skills/`, once you trust the folder | **Partly.** The kit's permission rules, and safe-ai-skill's hooks where the plugin is enabled for Grok (from Grok 1.0.106 the kit's install doesn't enable it there). No sandbox. [Caveats](#grok-build) |
 | Codex | `--agents` | `AGENTS.md`, `.agents/skills/` | **No.** File reads cannot be gated at all. [Details](#codex) |
 | Cursor, GitHub Copilot, Gemini CLI, opencode and other Agent Skills clients | `--agents` | `AGENTS.md`, `.agents/skills/` | **No.** Instructions only: the house rules are a request, not a boundary |
 
@@ -14,31 +14,29 @@ The `--agents` install command is in [install.md](install.md#codex-opencode-and-
 
 ## Claude Code plugin install: what is enforced
 
-A plugin's `plugin.json` `settings` object honors only `agent` and `subagentStatusLine`, so its `permissions` and `sandbox` keys are dropped at load. You get hooks and nothing else: no file fence, no sandbox, no egress denylist.
+A plugin's `plugin.json` `settings` object honors only `agent` and `subagentStatusLine`, so its `permissions` and `sandbox` keys are dropped at load. The kit plugin depends on safe-ai-skill, so installing it installs the firewall too, without a kit tier.
 
-**What still holds**
-
-- **The kit's two guards.** On mainnet, and on a cluster it cannot identify, the on-chain guard refuses the irreversible set and a transfer of SOL, and asks before any other write; the egress guard refuses a recursive `rm` aimed at a root, home or project directory, `kill -1` and killing a peer agent by name, and gates publishing, secrets sent to the network, `git config` keys that run a program, and `git -c`.
-- **safe-ai-skill**, which the plugin installs as a dependency: among its gates, a nested `claude` with a policy-weakening flag behind a package runner or named by path, the Read and Grep tools on `gh`'s host file, and the commands inside a `sh -c` or `bash -c` string. In a plugin install it is the only layer for those.
+**What still holds:** safe-ai-skill's hooks, at the tier you set for it (Relaxed by default): credential stores, key files and shell history, git, `gh`, publishing, data leaving the machine, MCP value moves, the supply-chain check and redaction. Its sandbox comes once you agree to it: the first session offers it in one line, and `safe-ai-skill firewall apply` turns it on.
 
 **What is missing**
 
-- **Every permission rule**, so every deny the full install relies on: the git transport overrides, `gh issue delete`, `gh repo delete`, the `git config alias.<name>` deny, `git --config-env`, `git reflog delete` and `drop`, the `git -C` destructive twins, `claude mcp add`, `claude setup-token`, the `rm` rule over the files inside `.git`, and High's fence over `.git/config` and `.git/hooks/`.
-- **The tier.** Tier-varying gates read `.claude/security.json`, which a plugin install lacks, so they act as at Relaxed: a publish asks, while force push, `gh pr merge`, High's history-rewrite prompt and a write to devnet, testnet or a local validator stay silent.
-- **The MCP tool-name denies.** The hooks still pattern-check `context-mode`'s payloads, but Medium and High's denies on its executors need a permissions block, Playwright's `browser_run_code_unsafe`, `browser_network_request` and `browser_evaluate` are ungated at every tier, and the MCP egress check finds no domain list in `settings.json`, so it stays silent.
-
-**A git-gate inversion to know about.** Two egress-guard passes fire only on the *prefixed* spelling, a destructive subcommand or `--config-env` behind another git-level option, because in a full install a deny rule already covers the plain spelling. In a plugin install that rule is absent, so `git --no-pager clean -fd` and `git -P --config-env=core.pager=X log` are blocked while plain `git clean -fd` and `git --config-env=core.pager=X log` are not. `git -c` does not invert: the hook is its whole gate, so plain `git -c core.pager=x log` is blocked too. Destructive git is broadly open in a plugin install either way; don't read one denial as cover for the other.
+- **The kit tier,** which `/firewall` keeps in `.claude/security.json` and writes into the project's `.safe-ai-skill/policy.yaml` (`tier:`), and the kit's own few rules (the hook-script deny, `chmod 777`, `chown`, `defaults`, the `.safe-ai-skill/` deny, Medium's `bash -c`, High's `.git/config` fence).
+- **safe-ai-skill's Solana rules, until you turn them on.** They are a safe-ai-skill setting, off by default. A full install turns them on with `solana: on` in the project's `.safe-ai-skill/policy.yaml`, which a plugin install does not write. Put `solana: on` in `~/.safe-ai-skill/policy.yaml` (or the project's `.safe-ai-skill/policy.yaml`) to get the on-chain gates: cluster resolution, mainnet and irreversible actions, spend caps and grants. safe-ai-skill says so once, at the first session in a project that looks like Solana work. Key files, the wallet included, are protected either way.
 
 ## Grok Build
 
-Grok reads Claude Code's `.claude/settings.json` for hooks and maps Claude's tool names, but permission rules and the sandbox don't apply. Per the [Grok Build docs](https://docs.x.ai/build/features/project-rules):
+Grok reads Claude Code's `.claude/settings.json` for hooks and permission rules and maps Claude's tool names, but Claude Code's sandbox doesn't apply: Grok's sandbox is its own. It also runs the hooks of the Claude Code plugins enabled for it, safe-ai-skill's included. safe-ai-skill then judges each Grok call as it judges the same Claude Code call, and Grok asks as Claude Code does. That support is experimental in safe-ai-skill: it follows Grok's documented hook payloads and has not been run in a live Grok session ([safe-ai-skill on Grok Build](https://github.com/solanabr/safe-ai-skill/blob/v1.3.9/docs/adapters.md#grok-build-experimental)).
 
-- **Trust the folder first** (`/hooks-trust` or `grok --trust`), or it loads no project instructions and no project skills.
-- **Hooks are fail-open.** Grok sends camelCase JSON (`toolInput`) where Claude Code sends `tool_input`. The kit's hooks read both, so the mainnet and egress gates fire under Grok, but a hook that errors or prints malformed output permits rather than blocks.
-- **The tier resolves.** A default install ships `.claude/security.json`, so the tier-varying hook gates (publish, force push, `gh pr merge`, High's history-rewrite prompt, the prompt on devnet, testnet and a local validator) use the right tier, unlike a plugin install.
+- **From Grok 1.0.106, the kit's install doesn't turn safe-ai-skill on for Grok.** The kit installs the plugin at project scope, which doesn't reach Grok 1.0.106 or later. Grok runs it from a user-scope install enabled in `~/.claude/settings.json` (what safe-ai-skill's own `install.sh` does), or, once you have answered Grok's `/import-claude`, from `enabled = ["safe-ai-skill"]` under `[plugins]` in `~/.grok/config.toml` ([turning it on](https://github.com/solanabr/safe-ai-skill/blob/v1.3.9/docs/adapters.md#turning-it-on-for-grok)). `safe-ai-skill doctor` says whether Grok loads it. Without it, the kit's decision-record hooks are the only hooks that run.
+- **What safe-ai-skill doesn't cover there** ([not covered](https://github.com/solanabr/safe-ai-skill/blob/v1.3.9/docs/adapters.md#not-covered-grok)): Grok has no `PermissionRequest`, `ConfigChange`, `FileChanged` or `UserPromptExpansion` hook; safe-ai-skill's sandbox block doesn't apply, and Grok's own sandbox is off by default; confirmation codes work only in Claude Code.
+- **The kit's hooks are fail-open.** Grok sends camelCase JSON (`toolInput`) where Claude Code sends `tool_input`. The kit's hooks read both, but one that errors or prints malformed output permits rather than blocks. safe-ai-skill answers a crash of its engine with a deny or an ask, as under Claude Code, but a Grok before 1.0.106 runs a call whose safe-ai-skill hook can't start.
+
+Per the [Grok Build docs](https://docs.x.ai/build/features/project-rules):
+
+- **Trust the folder first** (`/hooks-trust` or `grok --trust`), or it loads no project instructions and no project skills, and in an interactive session it runs no hooks, safe-ai-skill's included.
 - **The instruction file must not be gitignored.** Grok skips an instruction file that `.gitignore` lists, so neither install mode puts `CLAUDE.md` or `AGENTS.md` in the kit's ignore block, and `/update` takes it out of the block an older install wrote. Skills load either way. CI checks this against a pinned Grok.
 - **Check what it loaded:** `grok inspect` (add `--json`) prints the instruction files, skills, hooks and MCP servers it resolved, without starting a session. In an untrusted folder it reports nothing and still exits 0, so check the `Project trusted` line first.
-- **Under `--agents`, Grok gets no hooks:** it reads them only from `.claude/settings.json`, and an `--agents` install writes none.
+- **Under `--agents`, Grok gets none of the kit's hooks or permission rules:** it reads them from `.claude/settings.json`, which an `--agents` install doesn't write. safe-ai-skill's hooks still run where the plugin is enabled for Grok.
 
 ## Codex
 
@@ -52,11 +50,11 @@ opencode has no budget and truncates nothing, so every description it finds load
 
 ## safe-ai-skill on Codex and opencode
 
-The kit installs safe-ai-skill only as a Claude Code plugin, but safe-ai-skill also ships an experimental [Codex adapter](https://github.com/solanabr/safe-ai-skill/blob/v1.3.4/docs/adapters.md#codex-cli-adapter-experimental) and [opencode plugin](https://github.com/solanabr/safe-ai-skill/blob/v1.3.4/docs/adapters.md#opencode-plugin-experimental) that run its engine on those agents' tool calls: its on-chain, secrets, exfiltration, download-and-run and MCP gates on shell commands and MCP calls, and under opencode on the read and write tools too.
+The kit installs safe-ai-skill only as a Claude Code plugin, but safe-ai-skill also ships an experimental [Codex adapter](https://github.com/solanabr/safe-ai-skill/blob/v1.3.9/docs/adapters.md#codex-cli-adapter-experimental) and [opencode plugin](https://github.com/solanabr/safe-ai-skill/blob/v1.3.9/docs/adapters.md#opencode-plugin-experimental) that run its engine on those agents' tool calls: its on-chain, secrets, exfiltration, download-and-run and MCP gates on shell commands and MCP calls, and under opencode on the read and write tools too.
 
 - Both need its standalone CLI (its own `install.sh`), and every `ask` becomes a deny, because neither agent can prompt from a hook.
 - Codex still has no `Read` tool to gate, and opencode's `webfetch` is ungated.
-- Neither makes the kit's tier apply: an `--agents` install has no `security.json`, so safe-ai-skill runs at its own tier, Relaxed unless you set another.
+- Neither makes the kit's tier apply: an `--agents` install has no `security.json` and no `.safe-ai-skill/policy.yaml`, so safe-ai-skill runs at its own tier, Relaxed unless you set another.
 
 To vet an add-on from any agent, use its CLI: `npx @stbr/safe-ai-skill add skill|mcp <source>`.
 
