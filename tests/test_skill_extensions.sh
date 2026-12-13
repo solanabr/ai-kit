@@ -259,6 +259,26 @@ cp "$P5/.claude/skills/skill-registry.json" "$P6/kit/skills/"
 assert_cmd_fails "bash \"$SKILLS_SH\" select \"$P6/kit\" \"$P6/project/.claude\"" \
   "skills.sh select refuses a kit registry it cannot read"
 
+# --- A skills folder skills.sh can't write -------------------------------------------
+# Claude Code's sandbox refuses a sandboxed command's writes to .claude/skills; a read-only
+# folder stands in for it. add and prune stop before fetching or copying, and say to run
+# skills.sh outside the sandbox, instead of failing at the first file. Needs no pack
+# content, so it runs whether or not the submodules are checked out.
+echo "[a skills folder skills.sh can't write]"
+RO_DIR="$P1/.claude/skills/ext"; [ -d "$RO_DIR" ] || RO_DIR="$P1/.claude/skills"
+chmod 555 "$RO_DIR"
+RO_ADD="$(cd "$P1" && SOLANA_AI_KIT_LOCAL_SRC="$REPO_ROOT" bash .claude/bin/skills.sh add solana-fuzz 2>&1)" && RO_ADD_RC=0 || RO_ADD_RC=$?
+RO_PRUNE="$(cd "$P1" && bash .claude/bin/skills.sh prune 2>&1)" && RO_PRUNE_RC=0 || RO_PRUNE_RC=$?
+chmod 755 "$RO_DIR"
+# Root writes a read-only folder, so there the check can't be exercised.
+if [ "$(id -u)" != 0 ]; then
+  assert_eq "1" "$RO_ADD_RC" "skills.sh add exits 1 when it can't write the skills folder"
+  assert_contains "$RO_ADD" "run skills.sh outside the sandbox" "...and says to run it outside the sandbox"
+  assert_eq "0" "$(printf '%s\n' "$RO_ADD" | grep -c 'Fetching' || true)" "...before fetching anything"
+  assert_eq "1" "$RO_PRUNE_RC" "skills.sh prune exits 1 there too"
+  assert_contains "$RO_PRUNE" "run skills.sh outside the sandbox" "...with the same advice"
+fi
+
 # --- From here on every check needs the ext/ packs checked out -----------------------
 #
 # These blocks copy real pack content, and skills.sh refuses an empty pack outright

@@ -1333,6 +1333,22 @@ rm -f "$PTP"
 # sharing a number is a set that never reaches the installs already on that number. Two
 # branches each wrote an `8 -> 9` entry once; the merge kept both and shipped neither as
 # a 10. The history comment is where that shows, so it is read here.
+# Claude Code's sandbox refuses a sandboxed command's write to .claude/settings.json; a
+# read-only .claude/ stands in for it. The apply says to run it outside, in one line, not
+# as a Python traceback, and changes nothing.
+echo "[a .claude/ firewall.sh can't write]"
+SETTINGS_SUM="$(cksum < "$WORK/proj/.claude/settings.json")"
+chmod 555 "$WORK/proj/.claude"
+fw medium
+chmod 755 "$WORK/proj/.claude"
+# Root writes a read-only folder, so there the write failure can't be exercised.
+if [ "$(id -u)" != 0 ]; then
+  assert_eq "1" "$RC" "apply exits 1 when it can't write .claude/"
+  assert_contains "$FW_OUT" "run firewall.sh outside the sandbox" "...and says to run it outside the sandbox"
+  assert_eq "0" "$(printf '%s\n' "$FW_OUT" | grep -c 'Traceback' || true)" "...without a traceback"
+  assert_eq "$SETTINGS_SUM" "$(cksum < "$WORK/proj/.claude/settings.json")" "...and settings.json is unchanged"
+fi
+
 echo "[rule-set history]"
 assert_eq "ok" "$(python3 - "$FIREWALL" <<'PY'
 import re, sys

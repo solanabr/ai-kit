@@ -16,13 +16,13 @@ Four packs ship installed — solana-dev, auditor-skill, colosseum and anthropic
 | Install | `bash .claude/bin/skills.sh add <id>`, or `/add-skill <id>` | the `install.command` in its registry entry — read the entry rather than reconstructing the command, because the method varies (submodule, clone, npx, a plugin marketplace) |
 | Commit installed | the `commit` its registry entry records — reviewed here, and checked against the gitlink by `validate.sh` | whatever upstream HEAD is that day, reviewed by nobody here |
 | Kept by `/update` | yes | no |
-| Who runs it | the user, on a yes | the user, and only after `safe-ai-skill add skill\|mcp <source>` returns `proceed: true`. That check is theirs too, because safe-ai-skill refuses it from an agent: ask them to type `! safe-ai-skill add skill\|mcp <source>` and continue from the JSON it prints |
+| Who runs it | the user, on a yes | the user, and only after `safe-ai-skill add skill\|mcp <source>` returns `proceed: true`. Run that check yourself: it grades the source and installs nothing. A safe-ai-skill older than 1.3.7 refuses it from an agent; then ask the user to type `! safe-ai-skill add skill\|mcp <source>` and continue from the JSON it prints |
 
 An add-on entry's `safety` line is load-bearing, so read it out before the user installs: none of them is pinned or scanned at a commit, a few have been stale for a year, and some write hooks or a statusline into `settings.json` when run through their own installer. Being unpinned, each is held by the check at first (`proceed: false`): read its findings out too, and a user who accepts them reruns the check with `--yes`.
 
 ## Work to packs
 
-Ids in the middle column install with `bash .claude/bin/skills.sh add <id>`. Ids in the right column need their registry entry.
+Ids in the middle column install with `bash .claude/bin/skills.sh add <id>`, run outside the sandbox (`dangerouslyDisableSandbox`), since it writes `.claude/skills/ext/`, which Claude Code's sandbox refuses to a sandboxed command. Ids in the right column need their registry entry.
 
 | Work | Pinned extensions | Add-ons |
 |------|-------------------|---------|

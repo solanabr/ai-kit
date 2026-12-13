@@ -152,6 +152,25 @@ install_default "$PREV" || true
 assert_eq "" "$(config_block "$PREV" | grep -xF 'CLAUDE.md' || true)" \
   "a re-install takes a CRLF CLAUDE.md line out of the block"
 
+# Claude Code's sandbox refuses a sandboxed command's writes to .claude/agents and
+# .claude/commands, in every folder below the session's. A read-only .claude/ stands in
+# for it: the install stops before its first write and says to run it outside, instead of
+# copying skills and then failing at agents, as /scaffold's install step did.
+echo "[a .claude/ the install can't write]"
+RO="$(new_tmp)" || exit 1
+(cd "$RO" && git init -q) && mkdir -p "$RO/.claude" && chmod 555 "$RO/.claude"
+RO_RC=0
+RO_OUT="$(SOLANA_AI_KIT_LOCAL_SRC="$REPO_ROOT" bash "$REPO_ROOT/install.sh" "$RO" 2>&1)" || RO_RC=$?
+chmod 755 "$RO/.claude"
+# Root writes a read-only folder, so there the check can't be exercised.
+if [ "$(id -u)" != 0 ]; then
+  assert_eq "1" "$RO_RC" "An install that can't write .claude/agents exits 1"
+  assert_contains "$RO_OUT" "run the installer outside the sandbox" "...and says to run it outside the sandbox"
+  assert_eq "" "$(cd "$RO" && find .claude -mindepth 1 | head -1)" "...having written nothing under .claude/"
+  assert_file_not_exists "$RO/CLAUDE.md" "...nor CLAUDE.md"
+fi
+rm -rf "$RO"
+
 # An unreachable upstream used to exit 128 with nothing on either stream: under set -e
 # with pipefail the failing git ls-remote made its assignment fatal, so the fallback to
 # main never ran, and a failed clone was swallowed by `| tail -1 || true`. A file:// URL

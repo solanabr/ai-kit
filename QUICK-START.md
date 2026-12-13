@@ -274,7 +274,7 @@ your-project/
 ## Customize
 
 - **Project context:** add a section to `CLAUDE.md` with what every session should know: program IDs, the main token mint, patterns specific to this project.
-- **Permissions:** `/firewall <tier>` switches tier. safe-ai-skill, the kit's firewall, follows it at once; the kit's permission block in `.claude/settings.json` is regenerated from the tier and applies from the next session. Put your own rules in `.claude/settings.local.json`, which `/update` never touches and safe-ai-skill keeps.
+- **Permissions:** `/firewall <tier>` switches tier. safe-ai-skill, the kit's firewall, follows it at once; the kit's permission block in `.claude/settings.json` is regenerated from the tier, and Claude Code applies it in the running session. Put your own rules in `.claude/settings.local.json`, which `/update` never touches and safe-ai-skill keeps.
 - **API keys:** `/setup-mcp`, or edit `.env`. To keep keys in a secret manager, use [varlock](docs/configuration.md#secrets-with-varlock) with the installed `.env.schema`.
 
 ## Update

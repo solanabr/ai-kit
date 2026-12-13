@@ -14,7 +14,7 @@ Review `$ARGUMENTS` independently: a PR number, a branch, a range `A..B`, or `si
    - Branch: `git rev-parse <branch>` and `git diff <base>...<branch>`. Range: `git diff A..B`.
    - `since <date>`: after `git fetch origin <base>`, `git rev-list -1 --first-parent --before=<date> origin/<base>` is the start, and the diff is `<start>..origin/<base>`.
 
-   A review covers one commit, the head; uncommitted changes are not in it, so say so. Reviewers read the head from `git worktree add --detach .claude/worktrees/review-<slug> <head>`, which leaves the user's checkout alone.
+   A review covers one commit, the head; uncommitted changes are not in it, so say so. Reviewers read the head from `git worktree add --detach .claude/worktrees/review-<slug> <head>`, which leaves the user's checkout alone; run it on its own and outside the sandbox, which refuses its write to the git directory.
 2. **Decisions in force:** `bash .claude/bin/decisions.sh in-force`. If the helper is missing or fails, or the record is empty, say so and use the decisions made in this conversation. Every reviewer gets them verbatim.
 3. **One reviewer per lens, all in parallel.** Copies of one generalist reviewer return mostly false positives; a lens each finds different things. Skip a lens with nothing to read, and say why in the header.
    - **Security and accounts:** on program code, `/diff-review`'s Solana checks and `/audit-solana`'s bug classes; elsewhere secrets, auth, injection and supply chain, as `/audit-infra` covers them.

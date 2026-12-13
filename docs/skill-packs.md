@@ -14,7 +14,7 @@ Four **core** packs install by default with the installer (a [plugin install](pl
 
 - **What is installed:** the list marks each pack `installed` or not. Adding a pack you already have says so, so `/add-skill auditor-skill` also confirms a core pack is there.
 - A pack installs at the commit the kit pins and lands in `.claude/skills/ext/<id>/` (`.agents/` paths in an `--agents` install). `--with all` installs every pack, and `skills.sh add --force <id>` reinstalls one, for example after an interrupted copy.
-- `/update` keeps the extensions you added; they are listed in `.claude/skills/extensions.txt`. To remove one, delete its line there and run `bash .claude/bin/skills.sh prune`. Core packs come back on the next `/update`. When a kit release drops a pack, `/update` removes it; folders you put in `.claude/skills/ext/` yourself stay.
+- `/update` keeps the extensions you added; they are listed in `.claude/skills/extensions.txt`. To remove one, delete its line there and run `bash .claude/bin/skills.sh prune`. Claude runs both outside the sandbox, which refuses a sandboxed command's writes to `.claude/skills`. Core packs come back on the next `/update`. When a kit release drops a pack, `/update` removes it; folders you put in `.claude/skills/ext/` yourself stay.
 - **After `/update` changes a pack,** safe-ai-skill blocks it until you approve it in your own terminal; `/update` prints the exact `safe-ai-skill verify approve` command for each one.
 - When a task needs a pack you don't have, the agent offers the install command and waits for your yes; a pack that needs an API key you haven't set comes up as a question first. The `skill-packs` skill maps kinds of work to packs, including the [add-ons](#add-ons-the-kit-does-not-pin) the kit does not pin.
 

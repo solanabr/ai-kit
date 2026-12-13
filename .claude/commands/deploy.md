@@ -7,7 +7,7 @@ Deploy the workspace program(s) to the cluster in $ARGUMENTS (default `devnet`).
 
 ## Devnet
 
-1. `solana config get` and `solana address`: confirm the RPC URL and the deployer. Rely on the configured default signer, and keep keypair paths under `~/.config/solana/` out of commands: safe-ai-skill refuses one anywhere but in a Solana CLI's own signer flag.
+1. `solana config get` and `solana address`: confirm the RPC URL and the deployer. Rely on the configured default signer: safe-ai-skill refuses a command that reads, copies or sends a keypair under `~/.config/solana/`.
 2. New program: `anchor keys sync` so `declare_id!` and `Anchor.toml` match `target/deploy/<name>-keypair.json`, then rebuild with `/build-program`. Skipping this gives `DeclaredProgramIdMismatch` at runtime.
 3. Fund: `solana airdrop 2` (rate-limited; fall back to the web faucet). Cost: `solana rent <size of the .so in bytes>`; the deploy needs about twice that until the buffer closes.
 4. Deploy with the cluster in the command, so no default sends it elsewhere: `anchor deploy --provider.cluster devnet`, or `solana program deploy target/deploy/<name>.so -u devnet`.
@@ -41,7 +41,7 @@ After a deploy, merge what it proved into the Build Status table of `.claude/con
 ## Guardrails
 
 - Deploys, upgrades, buffer writes, `extend`, buffer closes and authority changes stop for the user's approval on mainnet, and where safe-ai-skill cannot name the cluster for certain. At the `high` firewall tier they are denied on mainnet and stop for approval on devnet, testnet and a local validator too. The prompt names the cluster it resolved (from `-u`/`--url`/`--provider.cluster`, else `Anchor.toml` or `solana config`). On mainnet, get the step 1 go-ahead first; the prompt is a second check, not a replacement.
-- `--final`, `solana program close`, `solana program-v4 finalize` and `spl-token authorize --disable` can't be undone, so on mainnet safe-ai-skill blocks them for Claude, as it blocks a transfer of SOL; on a test cluster they stop for approval, and `high` denies them there too. Give the user the exact command to run.
+- `--final`, `solana program close`, `solana program-v4 finalize` and `spl-token authorize --disable` can't be undone, so on mainnet safe-ai-skill blocks them for Claude, as it blocks a transfer of SOL; give the user the exact command to run. On devnet or testnet, `--final` and `program close` of an address stop for approval; `spl-token authorize --disable`, and `--final` or `finalize` on a local validator, run without one at `relaxed` and stop for approval at `medium`. `high` denies them all on every cluster.
 - A failed or interrupted deploy leaves its SOL in a buffer account. Either resume with `solana program deploy --buffer <buffer-keypair>` once the user has recovered that keypair from the printed seed phrase (`solana-keygen recover`), or reclaim the SOL with `solana program close --buffers`.
 - If a build, an `anchor keys` command or the deploy fails with `Unable to read keypair file`, stop and don't run `anchor keys sync`: a read rule is keeping anchor from `target/deploy/<name>-keypair.json`, and anchor writes a new keypair over the file it can't read, so a sync would move the program to a new ID. Tell the user to check the sandbox's read rules (`bash .claude/bin/firewall.sh show` names one that does this) and to restore `target/deploy/*-keypair.json` from git or a backup.
 - Never print keypair files or seed phrases.
