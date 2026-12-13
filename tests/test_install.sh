@@ -170,6 +170,19 @@ if [ "$(id -u)" != 0 ]; then
   assert_file_not_exists "$RO/CLAUDE.md" "...nor CLAUDE.md"
 fi
 rm -rf "$RO"
+# Only commands/ refused: the check made agents/ before it failed there, and takes it out
+# again, so the refused install still leaves the project as it was.
+RO="$(new_tmp)" || exit 1
+(cd "$RO" && git init -q) && mkdir -p "$RO/.claude/commands" && chmod 555 "$RO/.claude/commands"
+RO_RC=0
+RO_OUT="$(SOLANA_AI_KIT_LOCAL_SRC="$REPO_ROOT" bash "$REPO_ROOT/install.sh" "$RO" 2>&1)" || RO_RC=$?
+chmod 755 "$RO/.claude/commands"
+if [ "$(id -u)" != 0 ]; then
+  assert_eq "1" "$RO_RC" "An install that can write .claude/agents but not .claude/commands exits 1"
+  assert_contains "$RO_OUT" "Can't write .claude/commands" "...naming the folder it can't write"
+  assert_dir_not_exists "$RO/.claude/agents" "...and takes out the agents/ folder the check made"
+fi
+rm -rf "$RO"
 
 # An unreachable upstream used to exit 128 with nothing on either stream: under set -e
 # with pipefail the failing git ls-remote made its assignment fatal, so the fallback to

@@ -200,7 +200,11 @@ if [ "$CONFIG_DIR" = ".claude" ]; then
       || probe_made=("$TARGET_DIR/$CONFIG_DIR/$probe_dir" ${probe_made[@]+"${probe_made[@]}"})
     if ! mkdir -p "$TARGET_DIR/$CONFIG_DIR/$probe_dir" 2>/dev/null \
       || ! probe="$(mktemp "$TARGET_DIR/$CONFIG_DIR/$probe_dir/.kit-write-check.XXXXXX" 2>/dev/null)"; then
-      fail "Can't write $CONFIG_DIR/$probe_dir in $TARGET_DIR, so nothing was installed. Claude Code's sandbox refuses a sandboxed command's writes there: run the installer outside the sandbox."
+      # Take out the folders the check made before it failed (agents/ when only commands/
+      # is refused, or .claude/ itself), so a refused install leaves the project as it was.
+      probe_refused="$probe_dir"
+      for probe_dir in ${probe_made[@]+"${probe_made[@]}"}; do rmdir "$probe_dir" 2>/dev/null || true; done
+      fail "Can't write $CONFIG_DIR/$probe_refused in $TARGET_DIR, so nothing was installed. Claude Code's sandbox refuses a sandboxed command's writes there: run the installer outside the sandbox."
       exit 1
     fi
     rm -f "$probe"

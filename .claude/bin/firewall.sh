@@ -612,9 +612,11 @@ DENY_KIT = [
 ]
 
 # Medium and High. The kit's own scripts: /update, /firewall and /add-skill run them,
-# outside the sandbox, with the user's approval. Claude Code applies an Edit deny to the
-# writes of sandboxed commands as well as to the file tools, so from Medium nothing the
-# agent runs changes them; /update itself runs outside the sandbox and still replaces them.
+# outside the sandbox, with the user's approval. Claude Code's sandbox reference lists Edit
+# deny rules among those it applies to sandboxed commands' writes, as well as to the file
+# tools, so from Medium nothing the agent runs changes them; /update itself runs outside
+# the sandbox and still replaces them. An --agents install's .agents/bin has no Claude
+# Code rules to carry this.
 # Relaxed and the maintainer tier leave them writable: in the kit's repository editing them
 # is how the kit is developed, and Relaxed writes no ask or deny for work in the project.
 DENY_KIT_SCRIPTS = [
@@ -2490,8 +2492,10 @@ if DRY:
 
 # Claude Code's sandbox refuses a sandboxed command's write to .claude/settings.json, and
 # the kit's own Edit denies reach security.json; safe-ai-skill keeps the sandbox on at every
-# tier but Off. settings.json goes first, so such a run changes nothing: say so in one line
-# instead of a traceback.
+# tier but Off. settings.json goes first, and in the sandbox it is the write refused, so
+# such a run changes nothing (write_atomic removes its scratch file). Elsewhere a failure on
+# security.json would leave settings.json already written. Either way, one line instead of
+# a traceback.
 try:
     write_atomic(SETTINGS, settings_text)
     write_atomic(SECURITY, security_text)
