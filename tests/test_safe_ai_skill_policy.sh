@@ -210,7 +210,8 @@ if OLD_POLICY="$(git -C "$REPO_ROOT" cat-file -p 636f1003bb0228e11136f8d78c284d8
     for f in "$d"/*; do
       b="$(basename "$f")"
       case "$b" in python*) continue ;; esac
-      [ -e "$NOPY/$b" ] || ln -s "$f" "$NOPY/$b"
+      # -L too: a broken link is already there, and where /bin is /usr/bin it comes twice.
+      [ -e "$NOPY/$b" ] || [ -L "$NOPY/$b" ] || ln -s "$f" "$NOPY/$b"
     done
   done
   OUT="$(cd "$P6" && PATH="$NOPY" SOLANA_AI_KIT_LOCAL_SRC="$REPO_ROOT" bash .claude/bin/update.sh 2>&1)"
