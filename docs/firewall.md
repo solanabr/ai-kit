@@ -41,14 +41,14 @@ At every tier the agent cannot edit the kit's hook scripts in `.claude/hooks/` o
 **Use it for** reading code you did not write: audits, dependency triage, a repo you cloned to look at. Interactive sessions only.
 
 - **safe-ai-skill, beyond Relaxed:** the project's `.env` denied to reads and writes, the wallet files closed to sandboxed commands, a request body to any other host asked, force push and `gh pr merge` asked, publishes denied, SIGKILL, `killall`, `pkill` and container, image and volume removal denied, and the MCP code executors (`context-mode`'s, Playwright's) refused by name. On-chain, devnet, testnet and a local validator still run through the `solana`, `spl-token` and `anchor` CLIs, which run outside the sandbox; inside it, devnet's and testnet's RPC hosts are closed too, so a script on them runs outside.
-- **The kit adds:** a `bash -c` deny, which also stops a skill's set-up line that runs one (memsearch's recall).
+- **The kit adds:** a deny on writes to its own scripts in `.claude/bin/`, by the file tools and by sandboxed commands, and a `bash -c` deny, which also stops a skill's set-up line that runs one (memsearch's recall).
 
 ### High
 
 **Use it for** a repo you actively distrust, or a session on a machine that holds production credentials. Interactive sessions only.
 
 - **safe-ai-skill, beyond Medium:** reads fenced to the project and the toolchain; `.claude/settings.json`, `.claude/settings.local.json` and `.mcp.json` locked; mainnet writes, force push and `gh pr merge` denied; on a test cluster an irreversible action denied and every other write asked; starting a workflow and retrying a command outside the sandbox asked; `bash -c` denied.
-- **The kit adds:** denies on the file tools' writes to a repository's `.git/config` and `.git/hooks/`, which a path with a `.git` segment otherwise only prompts for, and which `bypassPermissions` writes unasked.
+- **The kit adds:** the deny on writes to its own scripts in `.claude/bin/`, as at Medium, and denies on the file tools' writes to a repository's `.git/config` and `.git/hooks/`, which a path with a `.git` segment otherwise only prompts for, and which `bypassPermissions` writes unasked.
 
 ### Maintainer (the kit repository only)
 
@@ -109,6 +109,7 @@ Edits and commits run without hooks, formatters or extra prompts. The gates sit 
 | MCP calls, through [safe-ai-skill](https://github.com/solanabr/safe-ai-skill/blob/main/docs/tiers.md#mcp-calls) | safe-ai-skill, with its own hooks | Value-moving tools ask (denied at High) on any server; the code executors of `context-mode` and Playwright are refused by name from Medium |
 | The kit's hook scripts and your own: `.claude/hooks/`, `~/.claude/hooks/` | deny rules | Blocked to the file tools at every tier, Off included. They are executable scripts, and `/firewall` changes every tier knob without touching them |
 | `chmod 777`, `chmod -R 777`, `chown`, `defaults`, and edits of `.safe-ai-skill/` | deny rules at Relaxed, Medium and High | Blocked. safe-ai-skill has no rule for these. `defaults` writes macOS preferences, a LaunchAgent plist among them. `.safe-ai-skill/` is the kit's configuration of safe-ai-skill, which asks before a write that loosens its `policy.yaml` and denies writes to the rest of the folder |
+| The kit's own scripts in `.claude/bin/` | deny rules at Medium and High | Blocked, to the file tools and, through the sandbox, to sandboxed commands. `/update`, `/firewall` and `/add-skill` run these scripts outside the sandbox with your approval; `/update` itself runs there and still replaces them. Relaxed leaves them writable, as the maintainer tier built on it needs |
 | `bash -c` | deny rule at Medium | Blocked, a skill's set-up line included (memsearch's recall). safe-ai-skill reads the string of every shell `-c` at every tier and gates the commands in it, and writes this same rule at High |
 | A repository's `.git/config` and `.git/hooks/`, by the file tools | deny rules at High | Blocked. A config key or a hook names a program git runs later; safe-ai-skill asks when a write names one, and High refuses every such write |
 | `bash .claude/bin/skills.sh list` and `add <id>` (`.agents/bin/` with `--agents`) | allow rules | No prompt, so an agent can install the extension pack it needs. `add` clones the kit and its submodules over the network and installs the pack; each pack is pinned to a commit (submodule or registry `commit`) that moves only through a reviewed PR. `prune`, `select` and `uninstalled` still prompt |
