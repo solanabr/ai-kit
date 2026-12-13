@@ -61,6 +61,18 @@ redact_url() { printf '%s' "$1" | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://)[^/]*@#
 
 die() { echo "skills.sh: $*" >&2; exit 1; }
 
+# Claude Code's sandbox refuses a sandboxed command's writes to .claude/skills, and
+# safe-ai-skill keeps the sandbox on at every tier but Off: say so before a fetch or a copy,
+# instead of failing on the first file.
+check_writable() {
+  local dir="$CONFIG_DIR/skills/ext" probe
+  [ -d "$dir" ] || dir="$CONFIG_DIR/skills"
+  [ -d "$dir" ] || return 0
+  probe="$(mktemp "$dir/.skills-write-check.XXXXXX" 2>/dev/null)" \
+    || die "can't write $CONFIG_NAME/skills/ here, so nothing was changed. Claude Code's sandbox refuses a sandboxed command's writes there: run skills.sh outside the sandbox"
+  rm -f "$probe"
+}
+
 # id<TAB>tier<TAB>triggers for each kit pack. The registry keeps one key per line
 # and arrays inline, so awk reads it without jq or python; the test suite holds it
 # to that layout (tests/test_skill_extensions.sh), and check_registry refuses a file
@@ -524,6 +536,7 @@ cmd_prune() {
   local reg="$CONFIG_DIR/skills/skill-registry.json" keep id stripped
   [ -f "$reg" ] || return 0
   check_registry "$reg"
+  check_writable
   keep="$(recorded_extensions "$CONFIG_DIR" "$reg")"
   drop_others "$CONFIG_DIR" "$reg" "$keep"
   prune_orphans "$CONFIG_DIR" "$reg"
@@ -591,6 +604,7 @@ cmd_add() {
   done
   [ "${#args[@]}" -gt 0 ] || die "usage: skills.sh add [--force] <id> [<id>...] (see: skills.sh list)"
   check_registry "$reg"
+  check_writable
   trap 'rm -rf ${tmp:+"$tmp"} ${STAGING:+"$STAGING"}' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM

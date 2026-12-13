@@ -39,8 +39,9 @@ set -euo pipefail
 #   bash .claude/bin/firewall.sh apply high           # switch tier and apply
 #   bash .claude/bin/firewall.sh apply high --dry-run # report, write nothing
 #
-# A switch takes effect in the NEXT session: Claude Code reads permission rules once,
-# at session start.
+# Claude Code reloads its settings files when they change, so a switch applies in the
+# running session. It writes .claude/settings.json, which Claude Code's sandbox refuses to
+# a sandboxed command, so run it outside the sandbox.
 
 usage() {
   cat <<'USAGE'
@@ -276,9 +277,10 @@ def kit_tier(record):
     """The tier a security.json record (the file, or its `enforced` block) names.
 
     The maintainer tier is written as its base tier plus `"maintainer": true`, never as a
-    `tier` value: safe-ai-skill reads `tier`, `declared.tier` and `enforced.tier` as
-    raise-only hints and notes a name it cannot parse at every session start. A
-    `"tier": "maintainer"` written before that still reads as maintainer.
+    `tier` value: safe-ai-skill up to 1.3.7 read `tier`, `declared.tier` and
+    `enforced.tier` as raise-only hints and noted a name it could not parse at every
+    session start (it reads no kit file since 1.3.8). A `"tier": "maintainer"` written
+    before that still reads as maintainer.
     """
     if not isinstance(record, dict):
         return None
@@ -1897,7 +1899,8 @@ def sas_state():
 SAS_NOTE = {
     "installed": "installed and enabled (%s scope)",
     "missing": ("enabled but not installed: there is no sandbox and no guard here until it is. "
-                "Run: claude plugin install safe-ai-skill@stbr --scope project"),
+                "Run: claude plugin marketplace update stbr || claude plugin marketplace add "
+                "https://github.com/solanabr/ai-kit.git; claude plugin install safe-ai-skill@stbr --scope project"),
     "disabled": ("not enabled in this project: there is no sandbox and no guard here, only the "
                  "kit's few rules. Enable safe-ai-skill@stbr under enabledPlugins"),
     "unknown": "could not read Claude Code's plugin list; run /doctor (check 11)",
@@ -2469,8 +2472,17 @@ if DRY:
         print("  dry run: exit 1, because a real apply would be refused (WARNING above)")
     raise SystemExit(1 if would_refuse else 0)
 
-write_atomic(SETTINGS, settings_text)
-write_atomic(SECURITY, security_text)
+# Claude Code's sandbox refuses a sandboxed command's write to .claude/settings.json, and
+# the kit's own Edit denies reach security.json; safe-ai-skill keeps the sandbox on at every
+# tier but Off. settings.json goes first, so such a run changes nothing: say so in one line
+# instead of a traceback.
+try:
+    write_atomic(SETTINGS, settings_text)
+    write_atomic(SECURITY, security_text)
+except PermissionError as exc:
+    die("could not write %s and %s (%s). Claude Code's sandbox refuses these writes to a "
+        "sandboxed command: run firewall.sh outside the sandbox"
+        % (SETTINGS_REL, SECURITY_REL, exc.strerror or exc))
 print("  wrote %s (%d rules) and %s" % (SETTINGS_REL, len(rule_ids), SECURITY_REL))
 if policy_text is not None:
     policy_note = write_policy(policy_text) or policy_note
@@ -2479,7 +2491,7 @@ if policy_note:
 sas_now, sas_text = sas_line()
 if sas_now != "installed":
     print("  WARNING: safe-ai-skill is " + sas_text)
-print("  takes effect in the next session: permission rules are read once, at session start")
+print("  Claude Code reloads the permission rules in the running session")
 if tier == "maintainer":
     print("  WARNING: maintainer tier. The hook scripts and the safe-ai-skill policy are "
           "editable. Do not commit this security.json or settings.json — validate.sh refuses "

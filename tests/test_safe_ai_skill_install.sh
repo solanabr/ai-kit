@@ -84,6 +84,8 @@ run_install SOLANA_AI_KIT_SAFE_AI_SKILL= --
 assert_eq "" "$(calls)" "A local-source install never calls claude (tests and offline runs)"
 assert_contains "$OUT" "safe-ai-skill is enabled but not installed" "...and the closing box says the plugin is not installed"
 assert_contains "$OUT" "$SAS_CMD" "...with the command that installs it"
+assert_contains "$OUT" "claude plugin marketplace update stbr ||" "...after one that refreshes the kit's marketplace, since a stale copy installs the version it lists"
+assert_contains "$OUT" "has no sandbox and no guard until it is" "...and says what the project lacks until then"
 
 echo "[installed by default]"
 run_install SOLANA_AI_KIT_SAFE_AI_SKILL=1 --
@@ -194,6 +196,18 @@ assert_eq "" "$(cat "$LOG.stdin" 2>/dev/null || true)" "...and claude never read
 assert_eq "1" "$(grep -cxF '.claude/.ext-pack-sums' "$UP/.gitignore")" "update.sh gitignores the pack checksums in an install whose .gitignore predates them"
 run_update SOLANA_AI_KIT_SAFE_AI_SKILL=1 CLAUDE_FAKE_FAIL_UPDATE=1 --
 assert_contains "$OUT" "safe-ai-skill was not updated to the version this kit pins" "A failed plugin update (a sandboxed session) is reported"
+# An install record already at the pin needs no update: no claude call, no notice.
+PIN_VER="$(python3 -c 'import json,sys; print([e for e in json.load(open(sys.argv[1]))["entries"] if e["id"] == "safe-ai-skill"][0]["version"])' \
+  "$REPO_ROOT/.claude/skills/skill-registry.json")"
+printf '{"version": 2, "plugins": {"safe-ai-skill@stbr": [{"scope": "project", "projectPath": "%s", "installPath": "%s", "version": "%s"}]}}\n' \
+  "$UP" "$TEMP_DIR/sas-install" "$PIN_VER" > "$CC/plugins/installed_plugins.json"
+run_update SOLANA_AI_KIT_SAFE_AI_SKILL=1 --
+assert_eq "" "$(calls)" "An install already at the kit's pin is not updated"
+assert_eq "" "$(printf '%s\n' "$OUT" | grep -F 'safe-ai-skill was not updated' || true)" "...and gets no notice that it was not updated"
+run_update --
+assert_eq "" "$(printf '%s\n' "$OUT" | grep -F 'safe-ai-skill was not updated' || true)" "...nor from a local-source update without claude"
+printf '{"version": 2, "plugins": {"safe-ai-skill@stbr": [{"scope": "project", "projectPath": "%s", "installPath": "%s"}]}}\n' \
+  "$UP" "$TEMP_DIR/sas-install" > "$CC/plugins/installed_plugins.json"
 assert_eq "" "$(printf '%s\n' "$OUT" | grep -F 'skill pack' || true)" "An update that changed no pack names none"
 PACK="$(awk 'NR == 1 { print $1 }' "$UP/.claude/.ext-pack-sums")"
 if [ -n "$PACK" ]; then

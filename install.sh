@@ -187,6 +187,27 @@ fi
 # Read version from source
 [ -f "$TEMP_DIR/repo/.claude/VERSION" ] && SCRIPT_VERSION="$(awk '{print $NF}' "$TEMP_DIR/repo/.claude/VERSION")"
 
+# Claude Code's sandbox refuses a sandboxed command's writes to .claude/agents and
+# .claude/commands, in the folder a session starts in and in every folder below it, and
+# safe-ai-skill keeps the sandbox on at every tier but Off. Check before the first write
+# into the project, so a sandboxed run (/scaffold's install step, say) stops with nothing
+# written instead of leaving half an install.
+if [ "$CONFIG_DIR" = ".claude" ]; then
+  probe_made=()  # the folders the check creates, innermost first, taken out again afterwards
+  [ -d "$TARGET_DIR/$CONFIG_DIR" ] || probe_made=("$TARGET_DIR/$CONFIG_DIR")
+  for probe_dir in agents commands; do
+    [ -d "$TARGET_DIR/$CONFIG_DIR/$probe_dir" ] \
+      || probe_made=("$TARGET_DIR/$CONFIG_DIR/$probe_dir" ${probe_made[@]+"${probe_made[@]}"})
+    if ! mkdir -p "$TARGET_DIR/$CONFIG_DIR/$probe_dir" 2>/dev/null \
+      || ! probe="$(mktemp "$TARGET_DIR/$CONFIG_DIR/$probe_dir/.kit-write-check.XXXXXX" 2>/dev/null)"; then
+      fail "Can't write $CONFIG_DIR/$probe_dir in $TARGET_DIR, so nothing was installed. Claude Code's sandbox refuses a sandboxed command's writes there: run the installer outside the sandbox."
+      exit 1
+    fi
+    rm -f "$probe"
+  done
+  for probe_dir in ${probe_made[@]+"${probe_made[@]}"}; do rmdir "$probe_dir" 2>/dev/null || true; done
+fi
+
 # Skill packs: keep the core ext/ packs, plus extensions named with --with or recorded
 # in this project's skills/extensions.txt (skills/skill-registry.json tiers; no list
 # means core-only, as in update.sh's prune). select removes the other ext/
@@ -874,9 +895,16 @@ else
   BOX_LINES+=("(off, relaxed, medium, high).")
   case "$SAS_STATE" in
     installed) BOX_LINES+=("Security plugin: safe-ai-skill is installed.") ;;
-    manual) BOX_LINES+=("Security plugin: safe-ai-skill is enabled but not installed." \
-                        "Install it once, in this directory:" "  $SAS_CMD") ;;
-    skipped) BOX_LINES+=("Security plugin: safe-ai-skill skipped. To add it later:" "  $SAS_CMD") ;;
+    # The marketplace line first: a stale stbr copy installs the version it lists, and a
+    # machine without one can't resolve the plugin. The trailing || joins the next line.
+    manual) BOX_LINES+=("Security plugin: safe-ai-skill is enabled but not installed, so this" \
+                        "project has no sandbox and no guard until it is. Install it once," \
+                        "in this directory:" "  claude plugin marketplace update stbr ||" \
+                        "    claude plugin marketplace add $REPO_URL" "  $SAS_CMD") ;;
+    skipped) BOX_LINES+=("Security plugin: safe-ai-skill skipped, so this project has no" \
+                         "sandbox and no guard until it is installed. In this directory:" \
+                         "  claude plugin marketplace update stbr ||" \
+                         "    claude plugin marketplace add $REPO_URL" "  $SAS_CMD") ;;
     unsupported) BOX_LINES+=("Security plugin: safe-ai-skill has no build for this platform.") ;;
   esac
 fi

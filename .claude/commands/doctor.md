@@ -125,7 +125,7 @@ These states look alike and are not. Read them in this order; stop at the first 
 
 Whatever the row, each line the last command prints is a FAIL of its own: the `Read()` deny or sandbox `denyRead` it names keeps sandboxed commands from reading `target/deploy/*-keypair.json`, and `anchor build`, `keys` and `deploy`, refused that read, write a new keypair over the file, so the program id changes. No tier writes such a rule and `/update` leaves it in place, so removing it is the user's step. Until then nobody should run anchor in this project. Fix, with the file and the rule from the line: `python3 -c "import json;p='<file>';d=json.load(open(p));d['permissions']['deny'].remove('<rule>');json.dump(d,open(p,'w'),indent=2,ensure_ascii=False)"`, or `d['sandbox']['filesystem']['denyRead']` for a sandbox entry.
 
-Whatever the row, a tier change only binds the next session: permission rules are read at session start.
+Whatever the row, Claude Code reloads permission rules when a settings file changes, so a tier change binds the running session too.
 
 **10. Retired guards.** The kit's four guard hooks are retired: `secrets-guard.sh` and `fetch-exec-guard.sh` first, then `onchain-guard.sh` and `egress-guard.sh` (hook set 6). safe-ai-skill (check 11) gates what they covered — credential reads, download-and-run commands, nested Claude Code launches, on-chain writes, git, `gh`, publishes and requests that carry secrets — with the kit's entries in `.safe-ai-skill/policy.yaml`: `solana: on`, which turns its Solana rules on, and the raise-only ones. `/update` deletes their scripts while they are unmodified kit copies and keeps an edited one. It never removes a `settings.json` entry, and an entry exits 0 when its script is gone, so a leftover entry costs nothing.
 ```bash
@@ -175,17 +175,31 @@ for f in (".claude/settings.json", ".claude/settings.local.json"):  # the local 
         continue
     if v is not None:
         enabled = v
-try:  # the kit's pin, from the registry this install copied in
-    pin = [e for e in load(".claude/skills/skill-registry.json")["entries"] if e.get("id") == pid.split("@")[0]][0]
-except (OSError, ValueError, KeyError, IndexError):
-    pin = {}
-want = semver(pin.get("version"))
 cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
 here = os.path.realpath(".")
+def mine(recs):  # the install records this project runs: its own, else the user-wide one
+    return [r for r in recs if r.get("scope") == "user" or os.path.realpath(r.get("projectPath") or "/nonexistent") == here]
+def registry():  # the registry a full install copied in, else the kit plugin's own
+    try:
+        return load(".claude/skills/skill-registry.json")
+    except (OSError, ValueError):
+        pass
+    try:
+        kit = (load(os.path.join(cfg, "plugins", "installed_plugins.json")).get("plugins") or {}).get("solana-ai-kit@stbr", [])
+        for r in sorted(mine(kit), key=lambda r: r.get("scope") == "user"):
+            return load(os.path.join(r.get("installPath") or "/nonexistent", "skills", "skill-registry.json"))
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {}
+try:  # the kit's pin
+    pin = [e for e in registry()["entries"] if e.get("id") == pid.split("@")[0]][0]
+except (KeyError, IndexError, TypeError):
+    pin = {}
+want = semver(pin.get("version"))
 behind, older = [], []
 try:
     recs = (load(os.path.join(cfg, "plugins", "installed_plugins.json")).get("plugins") or {}).get(pid, [])
-    hits = [r for r in recs if r.get("scope") == "user" or os.path.realpath(r.get("projectPath") or "/nonexistent") == here]
+    hits = mine(recs)
     installed = ", ".join("%s %s@%s" % (r.get("scope"), r.get("version") or "?", (r.get("gitCommitSha") or "?")[:7]) for r in hits) or "no"
     for r in recs:
         have = semver(r.get("version"))
@@ -217,7 +231,7 @@ Read these in order; stop at the first that matches.
 - WARN `behind_pin` other than `none`: an install this project runs is older than the kit's pin, listed as scope and version. Claude Code updates neither a plugin nor this marketplace by itself. In the user's shell, in this directory, for each scope listed: `claude plugin marketplace update stbr && claude plugin update safe-ai-skill@stbr --scope <scope>`.
 - OK otherwise: report its scope, version and sha. A version above `pinned` is fine: the marketplace follows the kit's main branch, which can be ahead of this install's kit.
 
-Then, whatever the list above said: WARN `older_elsewhere` other than `none`: other projects on this machine still run an older safe-ai-skill, each listed as version, scope and project directory. Claude Code keeps one install per project and moves none of them by itself. Give the user, for each, the line to run in their own shell, and never run it yourself, since those projects are theirs: `cd <dir> && claude plugin marketplace update stbr && claude plugin update safe-ai-skill@stbr --scope project`. For a `user` install the same, from any directory, with `--scope user`. For a directory that no longer exists, `mkdir -p <dir> && cd <dir> && claude plugin uninstall safe-ai-skill@stbr --scope project` removes its record.
+Then, whatever the list above said: WARN `older_elsewhere` other than `none`: other projects on this machine still run an older safe-ai-skill, each listed as version, scope and project directory. Claude Code keeps one install per project and moves none of them by itself. Give the user, for each, the line to run in their own shell, and never run it yourself, since those projects are theirs: `cd <dir> && claude plugin marketplace update stbr && claude plugin update safe-ai-skill@stbr --scope <scope>`, with the scope listed for it (`project`, or `local` for an install made through the kit plugin). For a `user` install the same, from any directory, with `--scope user`. For a directory that no longer exists, `mkdir -p <dir> && cd <dir> && claude plugin uninstall safe-ai-skill@stbr --scope <scope>` removes its record.
 
 **12. Decision hooks.** `decisions-inject.sh` (SessionStart, SubagentStart) and `decisions-push.sh` (PreToolUse, every tool) hand the session and every subagent the user's decisions in force from the record in check 13; `decisions-report-check.sh` (SubagentStop) sends one of the kit's agents back once when its report leaves out one of its five labelled lines. It holds an agent to them where the project's instruction files carry the subagent line, or — when they don't — where the agent's own brief named the labels, as the agent-workflow commands write it; otherwise it steps aside (a plugin install, or files that predate the line until the user merges the `.upstream` copy `/update` leaves beside them). `contract:` below reports which. None of those three can block a tool call. `decisions-guard.sh` (PreToolUse) is the one that can: it refuses a subagent's write to the record, so only the main session writes it. `/update` copies the scripts and registers any the project lacks, recording the hook set it applied as `hookSetVersion` in `.claude/security.json`.
 ```bash

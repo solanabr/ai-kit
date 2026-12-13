@@ -112,7 +112,7 @@ It acts on funds. Of its 29 tools, `solana_sign`, `solana_send`, `evm_sign` and 
 `/setup-mcp` asks for each key and appends it to `.env`, never to `.mcp.json`; it never reads `.env` back. `HELIUS_API_KEY` is the only key an MCP server reads; the others in `.env.example` serve skill CLIs.
 
 - **Getting keys to the Helius server.** `.mcp.json` passes it `${HELIUS_API_KEY:-}`, which Claude Code fills from the environment it starts with. Start Claude Code with your `.env` loaded, for example through varlock (below), or export the key in your shell before running `claude`.
-- **Below High, the agent can read `.env`.** At Off, Relaxed and Medium the project's `.env` is readable by design, and a value it reads goes into the transcript. High denies it. Keep private keys in keypair files rather than `.env`: the default wallet is closed to the Read tool at every tier, and safe-ai-skill closes project keypairs.
+- **Below Medium, the agent can read `.env`.** At Off and Relaxed the project's `.env` is readable by design, and a value it reads goes into the transcript. safe-ai-skill denies it from Medium. Keep private keys in keypair files rather than `.env`: the default wallet is closed to the Read tool at every tier, and safe-ai-skill closes project keypairs.
 
 ### Secrets with varlock
 

@@ -203,9 +203,10 @@ if [ -d "$HOOKS_SRC" ]; then
 fi
 
 # safe-ai-skill's state for this project, from Claude Code's install list, an internal
-# file read best-effort: "installed" then the install's scope and its shim (empty when
-# its path is unknown), "missing" when it is enabled but not installed, "disabled" when
-# it is not enabled, and nothing when the list cannot be read (High's read fence).
+# file read best-effort: "installed" then the install's scope, its shim (empty when its
+# path is unknown) and its version (empty when the record has none), "missing" when it
+# is enabled but not installed, "disabled" when it is not enabled, and nothing when the
+# list cannot be read (High's read fence).
 sas_state() {
   python3 - "$TARGET_DIR" "$CONFIG_NAME" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" 2>/dev/null <<'PY' || true
 import json, os, sys
@@ -237,7 +238,8 @@ if not mine:
     sys.exit(0)
 rec = sorted(mine, key=lambda r: r.get("scope") == "user")[0]
 shim = os.path.join(rec.get("installPath") or "/nonexistent", "bin", "safe-ai-skill")
-print("installed\n%s\n%s" % (rec.get("scope") or "project", shim if os.path.isfile(shim) else ""))
+print("installed\n%s\n%s\n%s" % (rec.get("scope") or "project", shim if os.path.isfile(shim) else "",
+                                  str(rec.get("version") or "").strip()))
 PY
 }
 
@@ -1811,7 +1813,28 @@ if [ "$CONFIG_NAME" = ".claude" ] && [ -n "$POLICY_SRC" ] && [ -f "$POLICY_SRC" 
       # commands to run in a shell instead. A local source is a test or an offline run:
       # it calls claude only when SOLANA_AI_KIT_SAFE_AI_SKILL=1 asks, as in install.sh.
       SAS_UPDATE="claude plugin marketplace update stbr && claude plugin update safe-ai-skill@stbr --scope $SAS_SCOPE"
-      if [ "$DRY_RUN" = true ]; then
+      # An install already at (or past) the version this kit pins needs no update, and
+      # saying it "was not updated" would send the user to move a plugin that is current.
+      # Versions, not commits, are compared, as for the other installs below; a record
+      # without a version that parses goes on to the update as before.
+      SAS_AT_PIN="$(python3 - "$(printf '%s\n' "$SAS_STATE" | sed -n 4p)" \
+        "$TEMP_DIR/repo/.claude/skills/skill-registry.json" 2>/dev/null <<'PY' || true
+import json, re, sys
+def semver(v):
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(v or "").strip())
+    return tuple(int(x) for x in m.groups()) if m else None
+have = semver(sys.argv[1])
+try:
+    with open(sys.argv[2], encoding="utf-8") as f:
+        pin = semver([e for e in json.load(f).get("entries", []) if e.get("id") == "safe-ai-skill"][0]["version"])
+except (OSError, ValueError, AttributeError, IndexError, KeyError, TypeError):
+    pin = None
+print("yes" if have and pin and have >= pin else "")
+PY
+)"
+      if [ -n "$SAS_AT_PIN" ]; then
+        :
+      elif [ "$DRY_RUN" = true ]; then
         CHANGES="$CHANGES  [would run] $SAS_UPDATE\n"
       elif { [ -z "$LOCAL_SRC" ] || [ "${SOLANA_AI_KIT_SAFE_AI_SKILL:-}" = 1 ]; } \
           && command -v claude >/dev/null 2>&1 && (cd "$TARGET_DIR" && claude plugin marketplace update stbr \

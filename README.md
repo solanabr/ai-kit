@@ -228,7 +228,7 @@ The kit pins safe-ai-skill **1.3.10** (commit `68b69a54`), and `/update` moves a
 
 ### Firewall tiers
 
-One tier is in force per project; **Relaxed** is the default, and the right choice if you are unsure. `/firewall` shows the tier and `/firewall <tier>` switches it. safe-ai-skill follows a raise at once; the kit's own permission rules apply from the next session. A kit tier never lowers safe-ai-skill below the tier you set for it yourself.
+One tier is in force per project; **Relaxed** is the default, and the right choice if you are unsure. `/firewall` shows the tier and `/firewall <tier>` switches it. safe-ai-skill follows a raise at once, and Claude Code applies the kit's own permission rules in the running session. A kit tier never lowers safe-ai-skill below the tier you set for it yourself.
 
 | Tier | Use it for | Reads blocked | On-chain and destructive |
 |------|------------|---------------|--------------------------|

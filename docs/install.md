@@ -75,9 +75,10 @@ Pass options after `bash -s --` when piping, e.g. `curl -fsSL https://aikit.supe
 
 A separate local-only block is never committed: `.env` and `.env.local`, `CLAUDE.local.md` for private notes, memsearch's `.memsearch/` store, and the report pages, hand-off files and agent worktrees under `.claude/`.
 
-**To share the config with a team**, run `/commit-claude-config`: it un-ignores the kit block and commits it with the instruction file, leaving the local-only block in place. A teammate who clones the project runs this once, so their Claude Code gets the security plugin:
+**To share the config with a team**, run `/commit-claude-config`: it un-ignores the kit block and commits it with the instruction file, leaving the local-only block in place. A teammate who clones the project runs this once, so their Claude Code gets the security plugin. The first line refreshes the kit's marketplace, or registers it on a machine that has none, since a stale copy installs the version it lists:
 
 ```bash
+claude plugin marketplace update stbr || claude plugin marketplace add https://github.com/solanabr/ai-kit.git
 claude plugin install safe-ai-skill@stbr --scope project
 ```
 
@@ -123,6 +124,7 @@ SOLANA_AI_KIT_LOCAL_SRC="$HOME/ai-kit" bash "$HOME/ai-kit/install.sh"
 An install from a local source skips the safe-ai-skill plugin (it treats one as a test or offline run) and prints the command instead. Run it from your project's root, or set `SOLANA_AI_KIT_SAFE_AI_SKILL=1` before the install:
 
 ```bash
+claude plugin marketplace update stbr || claude plugin marketplace add https://github.com/solanabr/ai-kit.git
 claude plugin install safe-ai-skill@stbr --scope project
 ```
 
