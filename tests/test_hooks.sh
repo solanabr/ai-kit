@@ -61,9 +61,12 @@ run() {
   local payload
   payload="$(python3 -c 'import json, sys; print(json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": sys.argv[1]}}))' "$3")"
   set +e
-  OUT="$(cd "$2" && printf '%s' "$payload" | PATH="${HOOK_PATH:-$WORK/bin:$PATH}" FAKE_RPC="${4:-}" \
+  # From a file, not a pipe: a hook that exits before reading stdin would make printf's
+  # EPIPE the pipeline's status under pipefail (see test_decision_hooks.sh's run).
+  printf '%s' "$payload" > "$WORK/in"
+  OUT="$(cd "$2" && PATH="${HOOK_PATH:-$WORK/bin:$PATH}" FAKE_RPC="${4:-}" \
     CLAUDE_PROJECT_DIR="$REPO_ROOT" CLAUDE_PLUGIN_ROOT="$REPO_ROOT/plugin" \
-    KIT_FIREWALL_HEADLESS=0 sh -c "$1" 2>"$WORK/err")"
+    KIT_FIREWALL_HEADLESS=0 sh -c "$1" < "$WORK/in" 2>"$WORK/err")"
   RC=$?
   set -e
   ERR="$(cat "$WORK/err")"

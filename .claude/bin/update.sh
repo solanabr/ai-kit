@@ -1841,6 +1841,9 @@ PY
           && claude plugin update safe-ai-skill@stbr --scope "$SAS_SCOPE") < /dev/null > "$TEMP_DIR/sas-update.log" 2>&1; then
         grep -q "already at the latest version" "$TEMP_DIR/sas-update.log" \
           || CHANGES="$CHANGES  [updated] safe-ai-skill plugin, to the version this kit pins (it loads in your next session)\n"
+        # An update installs the new version in a folder of its own and records that one,
+        # so the approve line below names the shim there, not the one read before it ran.
+        SAS_SHIM="$(sas_state | sed -n 3p)"
       else
         CHANGES="$CHANGES  [notice] safe-ai-skill was not updated to the version this kit pins. In your shell, in this directory: $SAS_UPDATE\n"
       fi

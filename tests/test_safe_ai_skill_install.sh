@@ -48,6 +48,18 @@ case "$*" in
     echo "Successfully updated marketplace: stbr" ;;
   "plugin update safe-ai-skill@stbr --scope "*)
     [ -z "${CLAUDE_FAKE_FAIL_UPDATE:-}" ] || { echo "EACCES: permission denied" >&2; exit 1; }
+    # CLAUDE_FAKE_UPDATE_TO moves the install, as a real update to a new version does:
+    # Claude Code records the new folder in its install list.
+    if [ -n "${CLAUDE_FAKE_UPDATE_TO:-}" ]; then
+      python3 -c 'import json, sys
+p, to = sys.argv[1:3]
+d = json.load(open(p))
+for r in d["plugins"]["safe-ai-skill@stbr"]:
+    r["installPath"] = to
+json.dump(d, open(p, "w"))' "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" "$CLAUDE_FAKE_UPDATE_TO"
+      echo "Plugin \"safe-ai-skill\" updated"
+      exit 0
+    fi
     echo "safe-ai-skill is already at the latest version (1.3.10)." ;;
   *) exit 2 ;;
 esac
@@ -196,6 +208,7 @@ assert_eq "" "$(cat "$LOG.stdin" 2>/dev/null || true)" "...and claude never read
 assert_eq "1" "$(grep -cxF '.claude/.ext-pack-sums' "$UP/.gitignore")" "update.sh gitignores the pack checksums in an install whose .gitignore predates them"
 run_update SOLANA_AI_KIT_SAFE_AI_SKILL=1 CLAUDE_FAKE_FAIL_UPDATE=1 --
 assert_contains "$OUT" "safe-ai-skill was not updated to the version this kit pins" "A failed plugin update (a sandboxed session) is reported"
+assert_eq "" "$(printf '%s\n' "$OUT" | grep -F 'skill pack' || true)" "An update that changed no pack names none"
 # An install record already at the pin needs no update: no claude call, no notice.
 PIN_VER="$(python3 -c 'import json,sys; print([e for e in json.load(open(sys.argv[1]))["entries"] if e["id"] == "safe-ai-skill"][0]["version"])' \
   "$REPO_ROOT/.claude/skills/skill-registry.json")"
@@ -206,9 +219,17 @@ assert_eq "" "$(calls)" "An install already at the kit's pin is not updated"
 assert_eq "" "$(printf '%s\n' "$OUT" | grep -F 'safe-ai-skill was not updated' || true)" "...and gets no notice that it was not updated"
 run_update --
 assert_eq "" "$(printf '%s\n' "$OUT" | grep -F 'safe-ai-skill was not updated' || true)" "...nor from a local-source update without claude"
+# An update that moves the install: Claude Code records a new folder for it, and the line
+# that approves a changed pack names the shim there, not the one the record held before.
 printf '{"version": 2, "plugins": {"safe-ai-skill@stbr": [{"scope": "project", "projectPath": "%s", "installPath": "%s"}]}}\n' \
   "$UP" "$TEMP_DIR/sas-install" > "$CC/plugins/installed_plugins.json"
-assert_eq "" "$(printf '%s\n' "$OUT" | grep -F 'skill pack' || true)" "An update that changed no pack names none"
+mkdir -p "$TEMP_DIR/sas-install-new/bin" && : > "$TEMP_DIR/sas-install-new/bin/safe-ai-skill"
+rm -f "$UP/.claude/.ext-pack-sums"
+run_update SOLANA_AI_KIT_SAFE_AI_SKILL=1 CLAUDE_FAKE_UPDATE_TO="$TEMP_DIR/sas-install-new" --
+assert_contains "$OUT" "[updated] safe-ai-skill plugin" "An update that moves the install is reported"
+assert_contains "$OUT" "\"$TEMP_DIR/sas-install-new/bin/safe-ai-skill\" verify approve" "...and the approve line names the shim of the updated install"
+printf '{"version": 2, "plugins": {"safe-ai-skill@stbr": [{"scope": "project", "projectPath": "%s", "installPath": "%s"}]}}\n' \
+  "$UP" "$TEMP_DIR/sas-install" > "$CC/plugins/installed_plugins.json"
 PACK="$(awk 'NR == 1 { print $1 }' "$UP/.claude/.ext-pack-sums")"
 if [ -n "$PACK" ]; then
   awk 'NR == 1 { $2 = "0000000000000000000000000000000000000000" } { print }' "$UP/.claude/.ext-pack-sums" > "$TEMP_DIR/sums" \
