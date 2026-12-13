@@ -259,7 +259,10 @@ SECURITY = os.path.join(TARGET, SECURITY_REL)
 #           emit and 17 does not join LEGACY_RULE_IDS; the three scalars leave once
 #           (RETIRED_SCALARS). apply also writes the tier into safe-ai-skill's own setting,
 #           the tier: line of .safe-ai-skill/policy.yaml: safe-ai-skill reads no kit file.
-RULE_SET_VERSION = 17
+#   17 -> 18: DENY_KIT_SCRIPTS at Medium and High: the file tools' writes to the kit's
+#           own scripts in .claude/bin, which Claude Code also applies to sandboxed
+#           commands. Off and Relaxed generate the same bytes they did at 17.
+RULE_SET_VERSION = 18
 # enforced.ruleIdsScope: this record lists the generated block and nothing else. Records
 # without it predate #165, when a first apply recorded the user's own rules as well.
 RULEIDS_SCOPE = "generated"
@@ -567,6 +570,7 @@ ALLOW.insert(ALLOW.index(_GIT_ALLOW) + 1, ALLOW_GIT_SAFE_CONFIG)
 # What is left has no counterpart in safe-ai-skill, so it stays the kit's:
 #   * the kit's own hook scripts, at every tier (DENY_OWN_HOOKS);
 #   * a few blunt rules from Relaxed up (DENY_KIT);
+#   * the kit's own scripts in .claude/bin at Medium and High (DENY_KIT_SCRIPTS);
 #   * `bash -c` at Medium (safe-ai-skill denies it at High itself);
 #   * a repository's .git/config and .git/hooks/ by the file tools at High.
 # Off writes DENY_OWN_HOOKS and the allow list alone: at Off the firewall is off, and
@@ -605,6 +609,18 @@ DENY_KIT = [
     "Bash(defaults *)",
     "Edit(/.safe-ai-skill/**)",
     "Edit(/.claude/security.json)",
+]
+
+# Medium and High. The kit's own scripts: /update, /firewall and /add-skill run them,
+# outside the sandbox, with the user's approval. Claude Code's sandbox reference lists Edit
+# deny rules among those it applies to sandboxed commands' writes, as well as to the file
+# tools, so from Medium nothing the agent runs changes them; /update itself runs outside
+# the sandbox and still replaces them. An --agents install's .agents/bin has no Claude
+# Code rules to carry this.
+# Relaxed and the maintainer tier leave them writable: in the kit's repository editing them
+# is how the kit is developed, and Relaxed writes no ask or deny for work in the project.
+DENY_KIT_SCRIPTS = [
+    "Edit(/.claude/bin/**)",
 ]
 
 # Medium only. safe-ai-skill reads a `bash -c` string at every tier and gates the commands
@@ -676,6 +692,8 @@ def plan(tier):
     deny = [DENY_OWN_HOOKS]
     if tier != "off":
         deny.append(DENY_KIT)
+    if tier in ("medium", "high"):
+        deny.append(DENY_KIT_SCRIPTS)
     if tier == "medium":
         deny.append(DENY_BASH_C)
     if tier == "high":
@@ -2474,8 +2492,10 @@ if DRY:
 
 # Claude Code's sandbox refuses a sandboxed command's write to .claude/settings.json, and
 # the kit's own Edit denies reach security.json; safe-ai-skill keeps the sandbox on at every
-# tier but Off. settings.json goes first, so such a run changes nothing: say so in one line
-# instead of a traceback.
+# tier but Off. settings.json goes first, and in the sandbox it is the write refused, so
+# such a run changes nothing (write_atomic removes its scratch file). Elsewhere a failure on
+# security.json would leave settings.json already written. Either way, one line instead of
+# a traceback.
 try:
     write_atomic(SETTINGS, settings_text)
     write_atomic(SECURITY, security_text)

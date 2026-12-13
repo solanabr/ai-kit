@@ -344,9 +344,10 @@ HOOKS_DENY="Edit(/.claude/hooks/**) | Edit(~/.claude/hooks/**)"
 KIT_DENY="Bash(chmod 777 *) | Bash(chmod -R 777 *) | Bash(chown *) | Bash(defaults *) | Edit(/.safe-ai-skill/**) | Edit(/.claude/security.json)"
 assert_eq "$HOOKS_DENY" "$(deny_of off)" "off writes the kit's own hooks deny and nothing else"
 assert_eq "$HOOKS_DENY | $KIT_DENY" "$(deny_of relaxed)" "relaxed adds chmod 777, chown, defaults, the safe-ai-skill policy and the kit's tier file"
-assert_eq "$HOOKS_DENY | $KIT_DENY | Bash(bash -c *)" "$(deny_of medium)" "medium adds bash -c"
-assert_eq "$HOOKS_DENY | $KIT_DENY | Edit(**/.git/config) | Edit(**/.git/hooks) | Edit(**/.git/hooks/**)" \
-  "$(deny_of high)" "high adds the file tools' writes to .git/config and .git/hooks/, and not bash -c (safe-ai-skill writes it there)"
+assert_eq "$HOOKS_DENY | $KIT_DENY | Edit(/.claude/bin/**) | Bash(bash -c *)" "$(deny_of medium)" "medium adds the kit's own scripts in .claude/bin, and bash -c"
+assert_eq "$HOOKS_DENY | $KIT_DENY | Edit(/.claude/bin/**) | Edit(**/.git/config) | Edit(**/.git/hooks) | Edit(**/.git/hooks/**)" \
+  "$(deny_of high)" "high adds the kit's own scripts, and the file tools' writes to .git/config and .git/hooks/, and not bash -c (safe-ai-skill writes it there)"
+assert_eq "" "$(deny_of relaxed | grep -F '.claude/bin' || true)" "relaxed leaves .claude/bin writable, as the maintainer tier built on it needs"
 for t in $TIERS; do
   assert_eq "none" "$(python3 -c "
 import json, sys

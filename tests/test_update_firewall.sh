@@ -154,6 +154,12 @@ import json
 print((json.load(open('$FW_SECURITY')).get('enforced') or {}).get('tier'))" 2>/dev/null)" \
   "the catch-up applied the declared tier"
 assert_eq "high" "$(fw_tier)" "the declared tier is preserved by the catch-up"
+# Rule set 18 reaches an existing install this way, which is what makes it not
+# fresh-install-only: the re-applied High block carries the deny on the kit's own scripts.
+assert_contains "$(python3 -c "
+import json
+print(' '.join((json.load(open('$FW_SETTINGS')).get('permissions') or {}).get('deny') or []))" 2>/dev/null)" \
+  "Edit(/.claude/bin/**)" "the catch-up gives an existing High install the deny on the kit's own scripts in .claude/bin"
 # Idempotent: a second run has nothing to say and changes nothing.
 cp "$FW_SETTINGS" "$FW_DIR/catchup.after"
 FW_OUT="$(fw_update)"
