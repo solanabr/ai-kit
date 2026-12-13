@@ -105,8 +105,12 @@ PY
 # run <command> <project dir> <payload> — sets RC, OUT and ERR.
 run() {
   set +e
-  OUT="$(cd "$2" && printf '%s' "$3" | PATH="${HOOK_PATH:-$PATH}" CLAUDE_PROJECT_DIR="$2" \
-    CLAUDE_PLUGIN_ROOT="${HOOK_PLUGIN_ROOT:-}" sh -c "$1" 2>"$WORK/err")"
+  # The payload comes from a file, not a pipe. A hook that exits without reading stdin (a
+  # folder with no hooks) closes a pipe before printf writes, printf fails with EPIPE, and
+  # pipefail made that the status: a 1 that depended on which side finished first.
+  printf '%s' "$3" > "$WORK/in"
+  OUT="$(cd "$2" && PATH="${HOOK_PATH:-$PATH}" CLAUDE_PROJECT_DIR="$2" \
+    CLAUDE_PLUGIN_ROOT="${HOOK_PLUGIN_ROOT:-}" sh -c "$1" < "$WORK/in" 2>"$WORK/err")"
   RC=$?
   set -e
   ERR="$(cat "$WORK/err")"

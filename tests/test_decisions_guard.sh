@@ -92,8 +92,11 @@ file_input() { python3 -c 'import json, sys; print(json.dumps({sys.argv[1]: sys.
 # run <hook command> <project dir> <payload> — sets RC, OUT and ERR.
 run() {
   set +e
-  OUT="$(cd "$2" && printf '%s' "$3" | PATH="${HOOK_PATH:-$PATH}" CLAUDE_PROJECT_DIR="$2" \
-    CLAUDE_PLUGIN_ROOT="${HOOK_PLUGIN_ROOT:-$REPO_ROOT/plugin}" sh -c "$1" 2>"$WORK/err")"
+  # From a file, not a pipe: a hook that exits before reading stdin would make printf's
+  # EPIPE the pipeline's status under pipefail (see test_decision_hooks.sh's run).
+  printf '%s' "$3" > "$WORK/in"
+  OUT="$(cd "$2" && PATH="${HOOK_PATH:-$PATH}" CLAUDE_PROJECT_DIR="$2" \
+    CLAUDE_PLUGIN_ROOT="${HOOK_PLUGIN_ROOT:-$REPO_ROOT/plugin}" sh -c "$1" < "$WORK/in" 2>"$WORK/err")"
   RC=$?
   set -e
   ERR="$(cat "$WORK/err")"
