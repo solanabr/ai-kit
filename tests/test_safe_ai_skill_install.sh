@@ -228,6 +228,13 @@ rm -f "$UP/.claude/.ext-pack-sums"
 run_update SOLANA_AI_KIT_SAFE_AI_SKILL=1 CLAUDE_FAKE_UPDATE_TO="$TEMP_DIR/sas-install-new" --
 assert_contains "$OUT" "[updated] safe-ai-skill plugin" "An update that moves the install is reported"
 assert_contains "$OUT" "\"$TEMP_DIR/sas-install-new/bin/safe-ai-skill\" verify approve" "...and the approve line names the shim of the updated install"
+# A new folder with no shim in it yet: the line keeps the shim it read before the update.
+printf '{"version": 2, "plugins": {"safe-ai-skill@stbr": [{"scope": "project", "projectPath": "%s", "installPath": "%s"}]}}\n' \
+  "$UP" "$TEMP_DIR/sas-install" > "$CC/plugins/installed_plugins.json"
+mkdir -p "$TEMP_DIR/sas-install-empty"
+rm -f "$UP/.claude/.ext-pack-sums"
+run_update SOLANA_AI_KIT_SAFE_AI_SKILL=1 CLAUDE_FAKE_UPDATE_TO="$TEMP_DIR/sas-install-empty" --
+assert_contains "$OUT" "\"$TEMP_DIR/sas-install/bin/safe-ai-skill\" verify approve" "...and keeps the earlier shim when the updated install has none yet"
 printf '{"version": 2, "plugins": {"safe-ai-skill@stbr": [{"scope": "project", "projectPath": "%s", "installPath": "%s"}]}}\n' \
   "$UP" "$TEMP_DIR/sas-install" > "$CC/plugins/installed_plugins.json"
 PACK="$(awk 'NR == 1 { print $1 }' "$UP/.claude/.ext-pack-sums")"
