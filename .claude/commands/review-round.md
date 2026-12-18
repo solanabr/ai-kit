@@ -19,7 +19,7 @@ Review `$ARGUMENTS` independently: a PR number, a branch, a range `A..B`, or `si
 3. **One reviewer per lens, all in parallel.** Copies of one generalist reviewer return mostly false positives; a lens each finds different things. Skip a lens with nothing to read, and say why in the header.
    - **Security and accounts:** on program code, `/diff-review`'s Solana checks and `/audit-solana`'s bug classes; elsewhere secrets, auth, injection and supply chain, as `/audit-infra` covers them.
    - **CU:** changed on-chain instructions, measured the way `/profile-cu` and `/benchmark` do.
-   - **Tests and gates:** changed behaviour has tests, and each gate is shown to run: a suite that reports zero tests, SKIP, or a pass with nothing asserted is a failure.
+   - **Tests and gates:** changed behaviour has tests, and each gate is shown to run: a suite that reports zero tests, SKIP, or a pass with nothing asserted is a failure. So is a requirement called met on a test that runs below the level it is judged at (a mocked unit test for what a wallet shows, a simulation for what a reviewer sees on a device): report it as not checked, with the check that would settle it.
    - **Docs against code:** README, docs, comments and help text say what the code now does.
    - **Ripple and counts:** shared files (CHANGELOG, VERSION, lockfiles, test registries, counts) and the project's own ripple rules, where its instruction file keeps them.
    - **Product:** what a user sees and does, the way `/product-review` looks at it.

@@ -12,6 +12,8 @@ Put results on a local HTML page the user can read and navigate. Arguments, if a
 
 Report what was checked, not what was claimed. A status is the result of a check you ran or read: **PASS** (verified), **NEEDS-FIX** (verified wrong, with the fix), **REFUTED** (a claim found false) or **UNVERIFIED** (not checked); a subagent's claim with no check behind it is UNVERIFIED. No secrets, keys or tokens go on the page.
 
+End `sections` with one headed **Not checked**: each thing the runs left unverified, why (no device, no key, no built file, out of scope), and who can check it. Write "nothing" only after looking; this list is what turns into an impediment later, and a report without it reads as cleaner than the work was.
+
 ## Steps
 
 1. **Write the JSON** to a file under `$TMPDIR` (`${TMPDIR:-/tmp}`), not under `.claude/`, where the file tools ask before every write. The shape is in `.claude/bin/report-page.sh`'s header: a `title`; a `summary`, the TL;DR, as a string or a few short lines; `sections`, each a `heading` and its `items`; and `done`, `warnings` and `open`, the numbered blocks. An item is a string, or an object with its `text`, a `status` and `links`; give each `open` item the `number` the reply gives it, so the page shows the same one. Put every PR, issue, commit and file an item names in its `links`, as a full https URL or a path from the project root with its line (`src/lib.rs:42`); nothing else becomes a link.
