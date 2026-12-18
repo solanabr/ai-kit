@@ -129,10 +129,11 @@ Why the hooks are cheap and safe:
 
 ## The report check
 
-`decisions-report-check.sh` runs when a subagent stops. When the agent is one of the kit's own (bare, or as `solana-ai-kit:<name>`), the project's instructions ask for five labelled lines, and its report leaves any of them out, the hook sends it back once, naming what is missing:
+`decisions-report-check.sh` runs when a subagent stops. When the agent is one of the kit's own (bare, or as `solana-ai-kit:<name>`), the project's instructions ask for the labelled lines, and its report leaves any of them out, the hook sends it back once, naming what is missing:
 
 ```text
 Verified: anchor test, 14 passing
+Not verified: the transfer-hook path, which needs a Token-2022 mint on the fork
 Decisions made: kept the existing PDA seeds
 Decisions needed: none
 Assumptions: the devnet program id is unchanged since the last deploy
@@ -140,7 +141,8 @@ Next owner: solana-qa-engineer, for the fuzz pass
 ```
 
 - `none` is a fine answer. Decoration doesn't matter (bold, headings, bullets, numbering), and common variants count, such as "What I verified", "Open questions", "Premises" or "Next steps", as do up to eight words between a label and its colon ("Decisions needed from you:"). A heading or a line wholly in bold needs no colon. A sentence that merely opens with one of the words, such as "Verified the build works.", is not a label.
-- **It applies only where the project asks for the labels.** No agent's own prompt carries them. The check looks for a line naming all five in `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` in the project directory, or in `AGENTS.md` where Claude Code reads it in their place; a line inside an HTML comment doesn't count. The hook runs outside the sandbox, so it follows a link only to a file beside it (as `ln -s AGENTS.md CLAUDE.md` makes).
+- **It applies only where the project asks for the labels.** No agent's own prompt carries them. The check looks for a line naming Verified, Decisions made, Decisions needed, Assumptions and Next owner in `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` in the project directory, or in `AGENTS.md` where Claude Code reads it in their place; a line inside an HTML comment doesn't count. The hook runs outside the sandbox, so it follows a link only to a file beside it (as `ln -s AGENTS.md CLAUDE.md` makes).
+- **Not verified is asked for only where the contract names it.** It says what the agent did not check, and why, which is where Assumptions (what it relied on) stops. A `CLAUDE.md` or a brief written before the label names five, and there the hook asks for those five, so updating the hooks alone sends no agent back.
 - **The brief is the fallback.** With no such line in those files, the hook reads the agent's brief, the first user message in its transcript, and holds the agent to the labels only when the brief named them, as `/implement`, `/parallel`, `/research` and `/decide` write them. A later message never counts, so a report cannot teach its own check. This keeps the check working in a plugin install, or one whose `CLAUDE.md` predates the line.
 - **What it ignores:** every agent that isn't the kit's (general-purpose, Explore, Plan, your own, Claude Code's internal ones), a report that is JSON (a workflow agent's structured output) or empty, and any stop after the first send-back. It reads a report handed back through the `SubagentHandback` tool too. It checks that the labels are there, not that what follows them is true, and it reads English labels only.
 
