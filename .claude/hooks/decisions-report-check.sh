@@ -7,7 +7,7 @@
 #   Verified:          what the agent checked, as a command and its result
 #   Not verified:      what it did not check, and why; asked for only where the
 #                      contract the agent was given names it, so an install whose
-#                      CLAUDE.md predates the label keeps the other five
+#                      ./CLAUDE.md predates the label keeps the other five
 #   Decisions made:    the calls it took itself
 #   Decisions needed:  the calls that are the user's, each as a brief
 #   Assumptions:       what it took as given without checking
