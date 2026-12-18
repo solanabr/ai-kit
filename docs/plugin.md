@@ -52,7 +52,7 @@ Don't enable the plugin and the full install in the same project: both load the 
 
 ## What it ships
 
-The plugin ships the **core kit**: the 15 agents, 54 commands, the local token-extensions skill and the flat reference files the agents and commands link to (such as `deployment.md` and `backend-async.md`), the 4 default MCP servers, and the hooks: the session banner and the four decision hooks ([which installs get what](decisions.md#which-installs-get-what)). The firewall is safe-ai-skill, the plugin's dependency ([the gates](firewall.md#permissions-and-safety-gates)). What the plugin cannot carry is listed next.
+The plugin ships the **core kit**: the 15 agents, 54 commands, the local token-extensions and solana-mobile-qa skills and the flat reference files the agents and commands link to (such as `deployment.md` and `backend-async.md`), the 4 default MCP servers, and the hooks: the session banner and the four decision hooks ([which installs get what](decisions.md#which-installs-get-what)). The firewall is safe-ai-skill, the plugin's dependency ([the gates](firewall.md#permissions-and-safety-gates)). What the plugin cannot carry is listed next.
 
 - Installing it also installs safe-ai-skill, which it declares as a dependency.
 - Commands and skills are namespaced: `/deploy` becomes `/solana-ai-kit:deploy`.

@@ -27,6 +27,8 @@ Kit reference files the agents and commands link to (plain files, not skills):
 
 The kit's own [token-extensions](../token-extensions/SKILL.md) covers Token-2022: which extensions to use and how they combine, then per-extension CLI, Kit and Anchor setup. Its links to the Solana Foundation solana-dev skill need the `install.sh` full install.
 
+The kit's own [solana-mobile-qa](../solana-mobile-qa/SKILL.md) covers proving a mobile app before release: tests before wallet and transaction code, a test plan, and the Solana dApp Store pre-publish checklist. It links nothing outside itself.
+
 ## Security firewall (core)
 
 This plugin depends on [safe-ai-skill](https://github.com/solanabr/safe-ai-skill) (`safe-ai-skill@stbr`), which installs with it. Its hooks gate mainnet, value-moving and authority actions and secret reads, and pin installed skills at session start. Its ask or deny is the user's policy, so don't retry the action another way. Its CLI is on PATH while it is enabled: `safe-ai-skill status`, `safe-ai-skill verify check <dir>`.
@@ -73,3 +75,4 @@ Two kit files are full-install only as well: the `.claude/skills/SKILL.md` hub (
 | A safe-ai-skill ask or deny, skill or MCP supply-chain checks | Security firewall (core) above |
 | Protocol SDK depth, security audits, infra | Option A marketplaces or the Option B full install |
 | Token-2022 extensions: fees, hooks, metadata, pausable, confidential | [token-extensions](../token-extensions/SKILL.md) |
+| Mobile release QA: tests first, a test plan, the dApp Store pre-publish checklist | [solana-mobile-qa](../solana-mobile-qa/SKILL.md) |
