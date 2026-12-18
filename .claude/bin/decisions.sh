@@ -408,7 +408,10 @@ END {
     if (M == 0) exit 0
     for (x = 1; x <= M; x++) {
       i = ORD[x]; if (!isset(i, "supersedes")) continue
-      s = get(i, "supersedes"); SUCC[s] = ((s in SUCC) ? SUCC[s] ", " : "") ID[i]
+      # The earlier ones are read before the assignment: mawk creates SUCC[s] as it
+      # resolves the left side, so an `in` test on the right is already true there.
+      s = get(i, "supersedes"); out = (s in SUCC) ? SUCC[s] ", " : ""
+      SUCC[s] = out ID[i]
     }
     print "# Decision record, exported " today
     print ""
