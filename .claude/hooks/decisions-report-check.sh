@@ -2,9 +2,12 @@
 # decisions-report-check.sh — SubagentStop: send one of the kit's agents back, once,
 # when its report leaves out part of the return contract.
 #
-# The contract is five labelled lines, "none" being a fine answer:
+# The contract is six labelled lines, "none" being a fine answer:
 #
 #   Verified:          what the agent checked, as a command and its result
+#   Not verified:      what it did not check, and why; asked for only where the
+#                      contract the agent was given names it, so an install whose
+#                      ./CLAUDE.md predates the label keeps the other five
 #   Decisions made:    the calls it took itself
 #   Decisions needed:  the calls that are the user's, each as a brief
 #   Assumptions:       what it took as given without checking
@@ -162,7 +165,7 @@ taught() {
     match($0, /^ *<!--/) && RLENGTH <= 7 { c = !index(substr($0, RLENGTH + 1), "-->"); next }
     { l = tolower($0) }
     index(l, "verified") && index(l, "decisions made") && index(l, "decisions needed") &&
-      index(l, "assumptions") && index(l, "next owner") { t = 1; exit }
+      index(l, "assumptions") && index(l, "next owner") { t = 1; if (index(l, "not verified")) print "six"; exit }
     END { exit !t }' "$@" 2>/dev/null
 }
 # briefed — true when the agent's own brief names all five labels. The brief is the first
@@ -176,11 +179,12 @@ briefed() {
   LC_ALL=C awk '
     /"type": ?"user"/ {
       l = tolower($0)
+      if (index(l, "not verified")) s = 1
       if (index(l, "verified") && index(l, "decisions made") && index(l, "decisions needed") &&
           index(l, "assumptions") && index(l, "next owner")) b = 1
       exit
     }
-    END { exit !b }' "$T" 2>/dev/null
+    END { if (b && s) print "six"; exit !b }' "$T" 2>/dev/null
 }
 
 # Absolute paths only: awk reads an operand shaped like name=value as an assignment.
@@ -191,12 +195,12 @@ fi
 
 # Taught by an instruction file, or, failing that, by the agent's own brief. Checking the
 # files first leaves the transcript unread in the common case.
-taught || briefed || exit 0
+SIX=$(taught) || SIX=$(briefed) || exit 0
 
 # One awk pass: the payload on stdin first, then the transcript. It prints the parts
 # the report is missing, OK when none are, or SKIP when there is no prose to judge.
 # LC_ALL=C keeps tolower() and the byte-wise matching the same in every awk.
-MISSING=$(printf '%s\n' "$INPUT" | LC_ALL=C awk '
+MISSING=$(printf '%s\n' "$INPUT" | LC_ALL=C awk -v six="$SIX" '
   # value <text> <key> — the decoded string value of the first "<key>" in <text>.
   function value(s, key,   p) {
     p = index(s, "\"" key "\"")
@@ -272,6 +276,7 @@ MISSING=$(printf '%s\n' "$INPUT" | LC_ALL=C awk '
       sub(/^[^a-z0-9]+/, "", l)
       if (sub(/^[0-9]+[.)]/, "", l)) sub(/^[^a-z0-9]+/, "", l)
       if (lab(l, "^(what (i|we) |what was )?verified") || lab(l, "^verification")) v = 1
+      if (lab(l, "^not (verified|checked)") || lab(l, "^unverified")) nv = 1
       if (lab(l, "^decisions? (i |we )?made") || lab(l, "^decided")) dm = 1
       if (lab(l, "^decisions? (i |we |you )?need(ed)?") || lab(l, "^needs? your (call|decision)s?") \
           || lab(l, "^open (decisions?|questions?)") || lab(l, "^(decisions?|questions?) for (you|the user|the lead)")) dn = 1
@@ -281,6 +286,7 @@ MISSING=$(printf '%s\n' "$INPUT" | LC_ALL=C awk '
     }
     m = ""
     if (!v) m = m ", Verified"
+    if (six != "" && !nv) m = m ", Not verified"
     if (!dm) m = m ", Decisions made"
     if (!dn) m = m ", Decisions needed"
     if (!a) m = m ", Assumptions"
@@ -290,5 +296,5 @@ MISSING=$(printf '%s\n' "$INPUT" | LC_ALL=C awk '
 
 case $MISSING in '' | OK | SKIP) exit 0 ;; esac
 
-printf '{"decision":"block","reason":"%s"}\n' "Your report is missing: $MISSING. Deliver the complete report again, ending with one labelled line for each of these five, and write none where there is nothing to say. Verified: what you checked, as a command and its result. Decisions made: the calls you took yourself. Decisions needed: the calls that are the user's, each as a brief with the question, your recommendation and the case against it. Assumptions: what you took as given without checking. Next owner: who should take the work next."
+printf '{"decision":"block","reason":"%s"}\n' "Your report is missing: $MISSING. Deliver the complete report again, ending with one labelled line for each part of the contract you were given, and write none where there is nothing to say. Verified: what you checked, as a command and its result. Not verified: what you did not check, and why. Decisions made: the calls you took yourself. Decisions needed: the calls that are the user's, each as a brief with the question, your recommendation and the case against it. Assumptions: what you took as given without checking. Next owner: who should take the work next."
 exit 0

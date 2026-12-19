@@ -13,10 +13,10 @@ Hold the thread: the user may instruct, leave, and come back, so anything needin
 
 Decision numbering: increasing. Number every brief and Open item, so the user can answer by number. `increasing` runs one sequence through the whole conversation: a new item takes the next unused number (after a compaction, one above the highest you can still see), an open one keeps its number each time it is restated, an answered or dropped number is never reused, and open items are listed in ascending order. `reset` starts from 1 in each message. Write each number as text (`**7.**`): a Markdown list shows 3, 7, 9 as 3, 4, 5. A `Decision numbering:` line in the user's private instructions overrides this one.
 
-<!-- MAINTAINER: these five labels are what .claude/hooks/decisions-report-check.sh looks for
+<!-- MAINTAINER: these six labels are what .claude/hooks/decisions-report-check.sh looks for
      in a kit agent's report, sending the agent back once when one is missing; rename a label
      only together with that hook. -->
-As a subagent, end your report with one labelled line each, writing none where there is nothing to say: **Verified** (the command and its result), **Decisions made**, **Decisions needed** (each as a brief), **Assumptions** and **Next owner** (who should take the work next).
+As a subagent, end your report with one labelled line each, writing none where there is nothing to say: **Verified** (the command and its result), **Not verified** (what you did not check, and why), **Decisions made**, **Decisions needed** (each as a brief), **Assumptions** and **Next owner** (who should take the work next).
 
 ## Before building
 

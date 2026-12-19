@@ -444,7 +444,7 @@ assert_eq "0|" "$RC|$OUT" "the plugin's copy is silent next to a full install"
 # ── the report check ────────────────────────────────────────────────────────
 echo ""
 echo "[report check]"
-FULL="Added the vault instruction.${NL}${NL}**Verified:** anchor test, 14 passing${NL}- **Decisions made:** none${NL}## Decisions needed${NL}1. Assumptions — devnet is reachable${NL}| Next owner | solana-qa-engineer |"
+FULL="Added the vault instruction.${NL}${NL}**Verified:** anchor test, 14 passing${NL}**Not verified:** the device run${NL}- **Decisions made:** none${NL}## Decisions needed${NL}1. Assumptions — devnet is reachable${NL}| Next owner | solana-qa-engineer |"
 stop() {  # stop <agent_type> <last message> [extra key=value ...]
   local t="$1" m="$2"; shift 2
   payload SubagentStop agent_id=ag-stop agent_type="$t" stop_hook_active=false \
@@ -468,32 +468,32 @@ print("%s|%s" % (d.get("decision"), d.get("reason", "")))'
 SHIPPED="$REPO_ROOT/CLAUDE-solana.md"
 cp "$SHIPPED" "$REPO/CLAUDE.md"
 run "$CHECK" "$REPO" "$(stop anchor-engineer "$FULL")"
-assert_eq "0|silent" "$RC|$(decision "$OUT")" "a report carrying all five parts passes: bold, bullets, headings, numbering, tables, dashes"
+assert_eq "0|silent" "$RC|$(decision "$OUT")" "a report carrying all six parts passes: bold, bullets, headings, numbering, tables, dashes"
 run "$CHECK" "$REPO" "$(stop anchor-engineer "Done. Tests pass.${NL}Verified: cargo test${NL}Next owner: the lead")"
 D="$(decision "$OUT")"
 assert_eq "block" "${D%%|*}" "a report missing parts is sent back"
-assert_contains "$D" "missing: Decisions made, Decisions needed, Assumptions." "the reason names exactly what is missing"
+assert_contains "$D" "missing: Not verified, Decisions made, Decisions needed, Assumptions." "the reason names exactly what is missing"
 assert_contains "$D" "write none where there is nothing to say" "the reason says none is an answer"
 run "$CHECK" "$REPO" "$(stop anchor-engineer "All done.${NL}Next, I ran the tests and they pass.")"
-assert_contains "$(decision "$OUT")" "missing: Verified, Decisions made, Decisions needed, Assumptions, Next owner." \
+assert_contains "$(decision "$OUT")" "missing: Verified, Not verified, Decisions made, Decisions needed, Assumptions, Next owner." \
   "prose that starts with a label word is not a label"
 # A few words between a label and its colon, dash or bar still make the label: the
 # phrasings agents reach for. A heading or a wholly bold line needs no colon.
-NATURAL="Done.${NL}Verified by running anchor test: 14 passing${NL}Decisions I made: none${NL}Decisions needed from you: none${NL}Assumptions made: devnet is reachable${NL}Hand off to: solana-qa-engineer"
+NATURAL="Done.${NL}Verified by running anchor test: 14 passing${NL}Not checked yet: the device run${NL}Decisions I made: none${NL}Decisions needed from you: none${NL}Assumptions made: devnet is reachable${NL}Hand off to: solana-qa-engineer"
 run "$CHECK" "$REPO" "$(stop anchor-engineer "$NATURAL")"
 assert_eq "0|silent" "$RC|$(decision "$OUT")" "natural phrasings pass: Verified by running ...:, Decisions needed from you:, Assumptions made:, Hand off to:"
-NATURAL2="Done.${NL}Verified that the tests pass: cargo test, 3 passing${NL}Decisions made so far: none${NL}Decisions needed from the user - none${NL}Assumptions I made: none${NL}Next owner after review | the lead"
+NATURAL2="Done.${NL}Verified that the tests pass: cargo test, 3 passing${NL}Unverified - none${NL}Decisions made so far: none${NL}Decisions needed from the user - none${NL}Assumptions I made: none${NL}Next owner after review | the lead"
 run "$CHECK" "$REPO" "$(stop anchor-engineer "$NATURAL2")"
 assert_eq "0|silent" "$RC|$(decision "$OUT")" "and with a dash or a table bar after the words"
-HEADINGS="Done.${NL}## Verified by running the suite${NL}cargo test, 3 passing${NL}**Decisions made so far**${NL}none${NL}## Decisions needed from you${NL}none${NL}### Assumptions made${NL}none${NL}## Next owner${NL}the lead"
+HEADINGS="Done.${NL}## Verified by running the suite${NL}cargo test, 3 passing${NL}## Not verified${NL}none${NL}**Decisions made so far**${NL}none${NL}## Decisions needed from you${NL}none${NL}### Assumptions made${NL}none${NL}## Next owner${NL}the lead"
 run "$CHECK" "$REPO" "$(stop anchor-engineer "$HEADINGS")"
 assert_eq "0|silent" "$RC|$(decision "$OUT")" "a heading, or a line wholly in bold, is a label without a colon"
 # Strict where it matters: a sentence is not a label, however it opens.
-PROSE="Verified the build works and the tests pass.${NL}Decided to keep the existing seeds.${NL}Decisions needed none really.${NL}Assumed devnet is reachable.${NL}Next the QA engineer should run the fuzz pass."
+PROSE="Verified the build works and the tests pass.${NL}Not verified anything on a device.${NL}Decided to keep the existing seeds.${NL}Decisions needed none really.${NL}Assumed devnet is reachable.${NL}Next the QA engineer should run the fuzz pass."
 run "$CHECK" "$REPO" "$(stop anchor-engineer "$PROSE")"
-assert_contains "$(decision "$OUT")" "missing: Verified, Decisions made, Decisions needed, Assumptions, Next owner." \
+assert_contains "$(decision "$OUT")" "missing: Verified, Not verified, Decisions made, Decisions needed, Assumptions, Next owner." \
   "sentences that open with a label word, with no colon, dash or bar after it, are prose"
-CLOSE="Verified the build, then ran: cargo test${NL}Decisions made: none${NL}Decisions needed: none${NL}Assumptions about the network that I could not check in time: none${NL}Nextjs upgrade: done"
+CLOSE="Verified the build, then ran: cargo test${NL}Not verified: none${NL}Decisions made: none${NL}Decisions needed: none${NL}Assumptions about the network that I could not check in time: none${NL}Nextjs upgrade: done"
 run "$CHECK" "$REPO" "$(stop anchor-engineer "$CLOSE")"
 assert_contains "$(decision "$OUT")" "missing: Verified, Assumptions, Next owner." \
   "a comma before the colon, more than eight words, or a longer word is not a label"
@@ -514,7 +514,7 @@ assert_eq "0|silent" "$RC|$(decision "$OUT")" "nothing to read: not checked"
 # A dash escaped as —, as some JSON writers do, still ends a label.
 ESCAPED="$(python3 -c '
 import json
-m = "Verified — ran it\nDecisions made — none\nDecisions needed — none\nAssumptions — none\nNext owner — lead"
+m = "Verified — ran it\nNot verified — none\nDecisions made — none\nDecisions needed — none\nAssumptions — none\nNext owner — lead"
 print(json.dumps({"hook_event_name": "SubagentStop", "agent_id": "a", "agent_type": "token-engineer", "stop_hook_active": False, "last_assistant_message": m}))')"
 run "$CHECK" "$REPO" "$ESCAPED"
 assert_eq "0|silent" "$RC|$(decision "$OUT")" "a dash escaped as \\u2014 still ends a label"
@@ -523,7 +523,7 @@ assert_eq "0|silent" "$RC|$(decision "$OUT")" "a dash escaped as \\u2014 still e
 python3 - "$WORK" <<'PY'
 import json, os, sys
 work = sys.argv[1]
-full = ("Report.\nVerified: cargo test, 3 passing\nDecisions made: none\nDecisions needed: none\n"
+full = ("Report.\nVerified: cargo test, 3 passing\nNot verified: none\nDecisions made: none\nDecisions needed: none\n"
         "Assumptions: none\nNext owner: the lead")
 def handback(msg):
     return json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
@@ -540,7 +540,7 @@ PY
 run "$CHECK" "$REPO" "$(stop anchor-engineer "Done." agent_transcript_path="$WORK/t-full.jsonl")"
 assert_eq "0|silent" "$RC|$(decision "$OUT")" "a complete SubagentHandback report passes, though the closing text is bare"
 run "$CHECK" "$REPO" "$(stop anchor-engineer "$FULL" agent_transcript_path="$WORK/t-thin.jsonl")"
-assert_contains "$(decision "$OUT")" "missing: Decisions made, Decisions needed, Assumptions, Next owner." \
+assert_contains "$(decision "$OUT")" "missing: Not verified, Decisions made, Decisions needed, Assumptions, Next owner." \
   "a thin handback is sent back, whatever the closing text says"
 run "$CHECK" "$REPO" "$(stop anchor-engineer "$FULL" agent_transcript_path="$WORK/t-none.jsonl")"
 assert_eq "0|silent" "$RC|$(decision "$OUT")" "no handback in the transcript: the final message is the report"
@@ -550,7 +550,7 @@ for shx in sh dash; do
   command -v "$shx" >/dev/null 2>&1 || continue
   OUT="$(stop anchor-engineer "Done." agent_transcript_path="$WORK/t-thin.jsonl" \
     | CLAUDE_PROJECT_DIR="$REPO" "$shx" "$HOOKS_SRC/decisions-report-check.sh" 2>/dev/null)"
-  assert_contains "$(decision "$OUT")" "missing: Decisions made" "$shx runs the check the same way"
+  assert_contains "$(decision "$OUT")" "missing: Not verified, Decisions made" "$shx runs the check the same way"
   OUT="$(cd "$WT" && payload PreToolUse agent_id="shell-$shx" | CLAUDE_PROJECT_DIR="$WT" "$shx" "$HOOKS_SRC/decisions-push.sh" 2>/dev/null)"
   assert_contains "$(ctx "$OUT")" "D-" "$shx runs the push the same way"
 done
@@ -565,7 +565,7 @@ echo "[report check: contract]"
 LABELS_LINE="$(grep -m1 'Decisions needed' "$SHIPPED" || true)"
 assert_eq "yes" "$([ -n "$LABELS_LINE" ] && echo yes || echo no)" "the shipped CLAUDE.md has a labels line to build fixtures from"
 THIN="All done."
-ONE_SHORT="Done.${NL}Verified: anchor test, 3 passing${NL}Decisions made: none${NL}Decisions needed: none${NL}Next owner: the lead"
+ONE_SHORT="Done.${NL}Verified: anchor test, 3 passing${NL}Not verified: none${NL}Decisions made: none${NL}Decisions needed: none${NL}Next owner: the lead"
 # proj <name> — a full-install project outside the fixture repository, its hooks copied in.
 proj() {
   local d="$WORK/teach/$1"
@@ -590,6 +590,19 @@ assert_eq "block" "${D%%|*}" "the shipped CLAUDE.md teaches it: a report missing
 assert_contains "$D" "missing: Assumptions." "naming the one label missing"
 run "$CHECK" "$T_KIT" "$(stop anchor-engineer "$FULL")"
 assert_eq "0|silent" "$RC|$(decision "$OUT")" "and a complete report there passes"
+# Not verified is asked for only where the contract names it. A CLAUDE.md written before
+# the label keeps the five it taught, so an update to the hook alone sends no agent back.
+FIVE_LINE="$(printf '%s' "$LABELS_LINE" | sed 's/ \*\*Not verified\*\* ([^)]*),//')"
+FIVE_REPORT="Done.${NL}Verified: anchor test, 3 passing${NL}Decisions made: none${NL}Decisions needed: none${NL}Assumptions: none${NL}Next owner: the lead"
+assert_eq "no" "$(case $FIVE_LINE in *"Not verified"*) echo yes ;; *) echo no ;; esac)" "the five-label line is built without Not verified"
+T_FIVE="$(proj five-labels)"
+printf '# My program\n\n%s\n' "$FIVE_LINE" > "$T_FIVE/CLAUDE.md"
+run "$CHECK" "$T_FIVE" "$(stop anchor-engineer "$FIVE_REPORT")"
+assert_eq "0|silent" "$RC|$(decision "$OUT")" "a CLAUDE.md teaching five labels: a five-label report passes"
+run "$CHECK" "$T_FIVE" "$(stop anchor-engineer "$THIN")"
+assert_contains "$(decision "$OUT")" "missing: Verified, Decisions made, Decisions needed, Assumptions, Next owner." "and a thin report there is asked for those five only"
+run "$CHECK" "$T_KIT" "$(stop anchor-engineer "$FIVE_REPORT")"
+assert_contains "$(decision "$OUT")" "missing: Not verified." "the shipped CLAUDE.md names six: the same report is asked for Not verified"
 T_DOT="$(proj dot-claude)"
 cp "$SHIPPED" "$T_DOT/.claude/CLAUDE.md"
 run "$CHECK" "$T_DOT" "$(stop anchor-engineer "$THIN")"
@@ -717,7 +730,7 @@ assert_eq "0|silent" "$RC|$(decision "$OUT")" "next to a full install that teach
 # ── the agent's own brief teaches the contract when no file does ────────────
 echo ""
 echo "[report check: brief]"
-# /implement, /parallel and /research write briefs that name the five labels. When no
+# /implement, /parallel and /research write briefs that name the labels. When no
 # instruction file teaches the contract, the hook reads the agent's own brief — the first
 # user message in its transcript — so an agent a kit command briefed is still held, while
 # any other steps aside. Only the first message counts, so the agent's own report naming
@@ -725,7 +738,8 @@ echo "[report check: brief]"
 python3 - "$WORK" <<'PY'
 import json, os, sys
 work = sys.argv[1]
-labels = "Verified, Decisions made, Decisions needed, Assumptions and Next owner"
+labels = "Verified, Not verified, Decisions made, Decisions needed, Assumptions and Next owner"
+five = "Verified, Decisions made, Decisions needed, Assumptions and Next owner"
 def umsg(content):
     return json.dumps({"type": "user", "message": {"role": "user", "content": content}})
 brief_yes = umsg("Task: build the vault. End your report with one line each for " + labels + ", none where empty.")
@@ -740,6 +754,7 @@ brief_real = '{"parentUuid":null,"isSidechain":true,"userType":"external","type"
 open(os.path.join(work, "b-yes.jsonl"), "w").write(brief_yes + "\n" + tool_result + "\n")
 open(os.path.join(work, "b-yes-list.jsonl"), "w").write(brief_yes_list + "\n")
 open(os.path.join(work, "b-real.jsonl"), "w").write(brief_real + "\n")
+open(os.path.join(work, "b-five.jsonl"), "w").write(umsg("Return contract: " + five + ".") + "\n")
 open(os.path.join(work, "b-no.jsonl"), "w").write(brief_no + "\n")
 open(os.path.join(work, "b-later.jsonl"), "w").write(brief_no + "\n" + tool_result + "\n")
 PY
@@ -748,11 +763,15 @@ INCOMPLETE="Done. Tests pass.${NL}Verified: cargo test${NL}Next owner: the lead"
 run "$CHECK" "$B_PROJ" "$(stop anchor-engineer "$INCOMPLETE" agent_transcript_path="$WORK/b-yes.jsonl")"
 D="$(decision "$OUT")"
 assert_eq "block" "${D%%|*}" "no instruction file, but the brief names the labels: an incomplete report is sent back"
-assert_contains "$D" "missing: Decisions made, Decisions needed, Assumptions." "and names what the report left out"
+assert_contains "$D" "missing: Not verified, Decisions made, Decisions needed, Assumptions." "and names what the report left out"
 run "$CHECK" "$B_PROJ" "$(stop anchor-engineer "$INCOMPLETE" agent_transcript_path="$WORK/b-yes-list.jsonl")"
 assert_eq "block" "$(verdict)" "a brief whose content is a list of blocks is read too"
 run "$CHECK" "$B_PROJ" "$(stop anchor-engineer "$INCOMPLETE" agent_transcript_path="$WORK/b-real.jsonl")"
 assert_eq "block" "$(verdict)" "the real compact transcript shape (userType before type, no spaces) is read"
+run "$CHECK" "$B_PROJ" "$(stop anchor-engineer "$FIVE_REPORT" agent_transcript_path="$WORK/b-five.jsonl")"
+assert_eq "0|silent" "$RC|$(decision "$OUT")" "a brief naming five labels: a five-label report passes"
+run "$CHECK" "$B_PROJ" "$(stop anchor-engineer "$FIVE_REPORT" agent_transcript_path="$WORK/b-yes.jsonl")"
+assert_contains "$(decision "$OUT")" "missing: Not verified." "a brief naming six: the same report is asked for Not verified"
 run "$CHECK" "$B_PROJ" "$(stop anchor-engineer "$FULL" agent_transcript_path="$WORK/b-yes.jsonl")"
 assert_eq "0|silent" "$RC|$(decision "$OUT")" "a complete report passes, brief or no brief"
 run "$CHECK" "$B_PROJ" "$(stop anchor-engineer "$INCOMPLETE" agent_transcript_path="$WORK/b-no.jsonl")"
@@ -801,7 +820,7 @@ GOT=; [ -z "$MUT" ] || { cp "$SHIPPED" "$MUT/CLAUDE.md"; run "$CHECK" "$MUT" "$(
 control "stop_hook_active" silent "$GOT"
 # The report check's step aside, where nothing taught the contract. The mutants sit inside
 # the fixture repository, whose CLAUDE.md is above them and is not read.
-MUT="$(mutant contract decisions-report-check.sh 'taught || briefed || exit 0' ':')" || MUT=
+MUT="$(mutant contract decisions-report-check.sh 'SIX=$(taught) || SIX=$(briefed) || exit 0' ':')" || MUT=
 GOT=; [ -z "$MUT" ] || { run "$CHECK" "$MUT" "$(stop anchor-engineer "All done.")"; GOT="$(decision "$OUT" | cut -d'|' -f1)"; }
 control "a project with no instruction file or brief" silent "$GOT"
 MUT="$(mutant comment decisions-report-check.sh 'match($0, /^ *<!--/) && RLENGTH <= 7 {' '0 {')" || MUT=
@@ -819,7 +838,7 @@ fi
 # The brief fallback: with no file teaching the contract, the agent's own brief does.
 # Dropping the briefed() call leaves such an agent unchecked; scanning past the first
 # message would let a later message — the agent's own report — teach its own check.
-MUT="$(mutant brief-off decisions-report-check.sh 'taught || briefed || exit 0' 'taught || exit 0')" || MUT=
+MUT="$(mutant brief-off decisions-report-check.sh 'SIX=$(taught) || SIX=$(briefed) || exit 0' 'SIX=$(taught) || exit 0')" || MUT=
 GOT=; [ -z "$MUT" ] || { run "$CHECK" "$MUT" "$(stop anchor-engineer "All done." agent_transcript_path="$WORK/b-yes.jsonl")"; GOT="$(decision "$OUT" | cut -d'|' -f1)"; }
 control "the brief fallback" block "$GOT"
 BRF_FIND="          index(l, \"assumptions\") && index(l, \"next owner\")) b = 1${NL}      exit"

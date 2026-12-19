@@ -28,7 +28,7 @@ A message can hold calls, `/name(...)`, nested to any depth: `/report(/adversari
    - the lane, its files and its worktree;
    - what not to do: edit outside its files, push, merge, run `decisions.sh add` or `supersede`, or settle a conflict with another lane instead of reporting it;
    - the decisions in force verbatim, under "The user's decisions in force: never contradict one; report a conflict instead", and the record hash;
-   - the return contract: the full report written to its file, returning the path plus **Verified** (command and result), **Decisions made** (routine ones as a count), **Decisions needed** (as briefs), **Assumptions**, **Next owner**, and the record hash it worked from.
+   - the return contract: the full report written to its file, returning the path plus **Verified** (command and result), **Not verified** (what was not checked, and why), **Decisions made** (routine ones as a count), **Decisions needed** (as briefs), **Assumptions**, **Next owner**, and the record hash it worked from.
 
    In a workflow, pass the hash through `args` into each agent's prompt: relaunched with a new hash after the record changes, those agents run again instead of returning cached results built on old decisions.
 
