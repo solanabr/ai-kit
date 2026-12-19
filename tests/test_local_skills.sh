@@ -107,7 +107,7 @@ report(bool(hub_name) and hub_name not in taken,
 PY
 )" || SKILL_REPORT="FAIL	the kit-skill checker crashed before reporting (see stderr above)"
 
-# The kit ships two skills under .claude/skills/<name>/, so a report with no PASS or FAIL
+# The kit ships three skills under .claude/skills/<name>/, so a report with no PASS or FAIL
 # row means the producer stopped, not that there was nothing to check.
 if ! grep -qE '^(PASS|FAIL)	' <<<"$SKILL_REPORT"; then
   SKILL_REPORT="FAIL	the kit-skill checker reported no checks at all"

@@ -109,9 +109,9 @@ Every pinned pack. Install one by its id, the name after `ext/`: `/add-skill qed
 |------|----------------------|-----|
 | `ext/` packs, core or extension | Nothing | Their skills sit at `<pack>/skills/<name>/`, which Claude Code does not list; a pack loads only when the hub sends a task into it |
 | `anthropic-skills` | About 102 tokens (two descriptions, 408 characters) | It installs top-level, where every harness discovers it. That is the point of it, and there is no opt-out |
-| The kit's local skills, `skill-packs` and `token-extensions` | About 212 tokens (130 and 82) | Top-level for the same reason; `skill-packs` has to be listed for the agent to offer a pack you don't have |
+| The kit's local skills, `skill-packs`, `token-extensions` and `solana-mobile-qa` | About 303 tokens (130, 82 and 91) | Top-level for the same reason; `skill-packs` has to be listed for the agent to offer a pack you don't have |
 
-So a default install lists about 315 tokens of skill descriptions (name plus description, characters over four); skill bodies load only when used.
+So a default install lists about 406 tokens of skill descriptions (name plus description, characters over four); skill bodies load only when used.
 
 An `--agents` install is different: Codex and opencode load every nested `SKILL.md` they find, so each pack you add costs context on every request. Install only the packs a project uses; [other-agents.md](other-agents.md) has Codex's skill budget.
 

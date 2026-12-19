@@ -104,6 +104,7 @@ The three cover different questions: `auditor-skill` the program's source, `sign
 
 ## Games and mobile
 
+- [solana-mobile-qa](solana-mobile-qa/SKILL.md): proving a mobile app before it ships — tests before wallet and transaction code, a test plan, the Solana dApp Store pre-publish checklist, and what to check after a review rejection. Local, nothing to install; building the app is the solana-mobile pack below.
 - [csharp-unity-conventions.md](csharp-unity-conventions.md): C# and Unity constraints that break a build or a player — Unity's C# 9 ceiling, `global.json` SDK pinning, main-thread async and `Awaitable`, serialization, asmdefs, IL2CPP stripping, Solana.Unity-SDK defaults. Ships with the kit; no install
 - [solana-game](ext/solana-game/skill/) (install: `bash .claude/bin/skills.sh add solana-game`): [SKILL.md](ext/solana-game/skill/SKILL.md), [unity-sdk.md](ext/solana-game/skill/unity-sdk.md), [playsolana.md](ext/solana-game/skill/playsolana.md) (PSG1, PlayDex, PlayID), [game-architecture.md](ext/solana-game/skill/game-architecture.md), [mobile.md](ext/solana-game/skill/mobile.md), [csharp-patterns.md](ext/solana-game/skill/csharp-patterns.md)
 - [solana-mobile](ext/solana-mobile/skills/) (install: `bash .claude/bin/skills.sh add solana-mobile`): [solana-mobile-wallet](ext/solana-mobile/skills/solana-mobile-wallet/) (MWA 2.0), [seeker-genesis-token](ext/solana-mobile/skills/seeker-genesis-token/), [seeker-domains](ext/solana-mobile/skills/seeker-domains/)

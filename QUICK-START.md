@@ -252,6 +252,7 @@ your-project/
 │   │   ├── extensions.txt     # Extensions this project installed (kept by /update)
 │   │   ├── skill-registry.json # Pack tiers and pins, plus the opt-in add-on catalog
 │   │   ├── skill-packs/       # Local skill: which pack fits which work
+│   │   ├── solana-mobile-qa/  # Local skill: mobile TDD, test plan, dApp Store checklist
 │   │   ├── frontend-design/   # anthropic-skills (core), with webapp-testing/
 │   │   ├── token-extensions/  # Local skill: Token-2022 extensions
 │   │   ├── backend-async.md   # Axum/Tokio patterns

@@ -40,6 +40,7 @@ What is in the kit repository, which parts reach an installed project, and how a
     │   ├── ext/                     # Skill packs, one git submodule each (see docs/skill-packs.md)
     │   ├── skill-registry.json      # Pack tiers and pins, plus the opt-in add-on catalog
     │   ├── skill-packs/             # Local skill: maps kinds of work to packs
+    │   ├── solana-mobile-qa/        # Local skill: mobile TDD, test plan, dApp Store checklist
     │   ├── token-extensions/        # Local skill: Token-2022 extensions
     │   └── *.md                     # Local references: deployment, monitoring, keeper ops,
     │                                # lookup tables, async backends, C#/Unity conventions

@@ -13,6 +13,7 @@ You build Solana mobile apps with React Native and Expo, connecting wallets thro
 - [solana-mobile-wallet](../skills/ext/solana-mobile/skills/solana-mobile-wallet/SKILL.md): connect, sign, send and sign-in with Solana through `@wallet-ui/react-native-kit` (same pack: `bash .claude/bin/skills.sh add solana-mobile`)
 - [seeker-genesis-token](../skills/ext/solana-mobile/skills/seeker-genesis-token/SKILL.md) for Seeker-owner gating (verified server-side); [seeker-domains](../skills/ext/solana-mobile/skills/seeker-domains/SKILL.md) for `.skr` names (same pack: `bash .claude/bin/skills.sh add solana-mobile`)
 - [solana-mobile-publishing](../skills/ext/solana-mobile/skills/solana-mobile-publishing/SKILL.md): dApp Store signing and release (same pack: `bash .claude/bin/skills.sh add solana-mobile`)
+- [solana-mobile-qa](../skills/solana-mobile-qa/SKILL.md): the kit's own, with nothing to install — how to prove the app at the level it is judged. Read its `tdd` reference before writing wallet or transaction code, and run its checklist against the exact APK before any submission
 - [mobile.md](../skills/ext/solana-game/skill/mobile.md): offline queues, storage and deep-link routing for games; its wallet code uses the older web3.js MWA API, so take wallet setup from solana-mobile-wallet (install first: `bash .claude/bin/skills.sh add solana-game`)
 
 ## MWA and Expo details that are easy to get wrong
@@ -41,4 +42,4 @@ You build Solana mobile apps with React Native and Expo, connecting wallets thro
 
 ## Before handing back
 
-Run `/test-ts` and exercise the flow in a development build on a device or emulator. Report the stack (Kit or web3.js), wallets tested, and anything verified only on Android.
+Build the three seams tests need before the screens: a pure request builder, one failure mapper every screen uses, and a wallet port with a fake. Run `/test-ts` and exercise the flow in a development build on a device or emulator. Report the stack (Kit or web3.js), the wallets and versions tested, the level each result came from (unit, simulation, mock wallet, device), and what was not run on a device: a wallet's approval sheet is never verified below one.
