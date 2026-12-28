@@ -248,7 +248,8 @@ your-project/
 │   │   │                          # huggingface-skills, dune, circle,
 │   │   │                          # knowledge-work, mongodb, elevenlabs, light-protocol,
 │   │   │                          # gmgn, redis, resend, pulumi, meteora-invent,
-│   │   │                          # playwright-skill, gsap-skills, startup-builder
+│   │   │                          # playwright-skill, gsap-skills, startup-builder,
+│   │   │                          # engineering-skills
 │   │   ├── extensions.txt     # Extensions this project installed (kept by /update)
 │   │   ├── skill-registry.json # Pack tiers and pins, plus the opt-in add-on catalog
 │   │   ├── skill-packs/       # Local skill: which pack fits which work

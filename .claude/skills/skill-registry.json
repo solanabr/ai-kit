@@ -870,6 +870,25 @@
       "tags": ["startup", "go-to-market", "pitch", "hackathon", "fundraising", "launch", "pricing", "bd"]
     },
     {
+      "id": "engineering-skills",
+      "name": "Engineering Skills",
+      "type": "skill",
+      "tier": "extension",
+      "domain": "dev-workflow",
+      "path": ".claude/skills/ext/engineering-skills",
+      "commit": "e46e79805be0ee5877fa9bc993492064bbb40aa5",
+      "description": "An all-in-one engineering workflow for the code around a Solana program, in 18 skills. engineer-workflow runs planner, the design and security gates, detail-planning, implement, verify and code-review as one pipeline. system-design, data-systems-design, systems-programming and security-engineering also stand alone, and slo-engineering, observability, capacity-engineering, self-healing-apis, production-troubleshooting, incident-response and reverse-branching cover the service once it runs. engineering-consultant compares tools and writes no files. Reviews check against named catalogs of data hazards, systems failures, vulnerabilities and operations defects.",
+      "triggers": ["engineering workflow from plan to production", "system design or capacity estimate", "data correctness or idempotency", "SLOs or observability", "incident response or rollback", "compare frameworks or databases"],
+      "source": "https://github.com/Cool-Coder174/engineering-skills",
+      "install": { "method": "kit", "command": "bash .claude/bin/skills.sh add engineering-skills", "env": [] },
+      "license": "MIT",
+      "maintainer": "Cool-Coder174",
+      "signal": { "stars": 7, "last_commit": "2026-09-07", "reputability": "individual" },
+      "default_installed": false,
+      "safety": "Scanned at e46e798 (2026-09-07): 129 files, 127 Markdown and two JSON plugin manifests; zero executables and no script files of any kind. Its 174 blobs across 18 commits add no other file type and no other file mode. No symlinks, no package.json and so no install lifecycle hook, no hooks.json, no .mcp.json, no .claude/settings.json, no .gitmodules, no nested .claude/skills/, no root CLAUDE.md or AGENTS.md; no eval, atob, new Function, createRequire or child_process; no IP literals, no credential or keypair read, no bidi or invisible Unicode. 12 lines run over 500 characters, all of them SKILL.md frontmatter descriptions. Its two curl mentions are vulnerability-catalog entries (curl -k and curl | sh as defects to flag), not commands to run, and its URLs are citations. What it does once an agent follows it: the pipeline writes plan.md, executor.md and History/ in the project root and edits code through the implement skill; reverse-branching gives git reset --hard as an undo for unpublished work on a branch one actor holds, and warns against it on a shared one. MIT, stated in its README and confirmed by the author, who opened the pull request that added this pack; there is no separate LICENSE file at this pin. Individual account, so it has a row in the provenance table.",
+      "tags": ["engineering", "workflow", "system-design", "code-review", "reliability", "security", "planning"]
+    },
+    {
       "id": "anthropic-claude-code-plugins",
       "name": "Anthropic Claude Code Plugins",
       "type": "plugin",

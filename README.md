@@ -210,6 +210,7 @@ Install one or more by id. A pack already installed says so, so `/add-skill audi
 | `solana-game` | Unity, C#, PlaySolana, PSG1 |
 | `supabase` | Postgres schema, migrations, row-level security |
 | `startup-builder` | Idea sprint, pitch deck, pricing, fundraising, launch |
+| `engineering-skills` | An all-in-one engineering workflow that turns any junior into a staff or principal: plan, design, secure, build, verify, review, operate. Used by the Pesito team. Credit: [Cool-Coder174/engineering-skills](https://github.com/Cool-Coder174/engineering-skills) |
 
 Every pack, with its caveats (which ones move funds, need a key or send telemetry): [docs/skill-packs.md](docs/skill-packs.md). One extension reports usage: `solana-new`'s skill files open with a telemetry block that the kit does not run, and `{"telemetryTier":"off"}` in `~/.superstack/config.json` turns it off ([details](docs/skill-packs.md#launch-content-and-community)).
 
