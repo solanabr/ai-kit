@@ -15,7 +15,7 @@
 #     with paths: "**/*.lean"), so the whole directory goes, not just its skills.
 #
 #   CLAUDE.md  — read as project instructions for every file an agent touches at or
-#     below the directory holding it. 20 of the 45 pinned packs ship one at their
+#     below the directory holding it. 20 of the 46 pinned packs ship one at their
 #     root, so one applies to every read anywhere in that pack; reading only
 #     <pack>/.gitmodules was enough to inject two packs' instruction bodies into a
 #     session, labelled "project instructions, checked into the codebase". Taken at

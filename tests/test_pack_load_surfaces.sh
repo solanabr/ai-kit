@@ -8,7 +8,7 @@ source "$SCRIPT_DIR/helpers.sh"
 
 # What a vendored pack loads into an agent without anyone choosing it.
 #
-# "ext/ is not auto-discovered" is a property of the 44 packs that happen to put their
+# "ext/ is not auto-discovered" is a property of the 45 packs that happen to put their
 # skills at <pack>/skills/<name>/, not of ext/. Claude Code discovers a directory named
 # .claude/skills at ANY depth, so a pack shipping one has its skills listed and
 # invokable in every session of every project that installed it — expo ships
@@ -19,7 +19,7 @@ source "$SCRIPT_DIR/helpers.sh"
 #
 # A pack's CLAUDE.md is the same channel with no model decision in it at all: it is
 # read as project instructions for every file an agent touches at or below its
-# directory, and 20 of the 45 packs ship one at their root. Reading only
+# directory, and 20 of the 46 packs ship one at their root. Reading only
 # <pack>/.gitmodules was enough to inject two packs' instruction bodies into a session,
 # labelled "project instructions, checked into the codebase". AGENTS.md is the same for
 # the harnesses an --agents install serves.
